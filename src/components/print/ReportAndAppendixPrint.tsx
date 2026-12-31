@@ -376,11 +376,10 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
     );
   };
 
-  const recipientsLines = (settings.recipients || '- Ban Xây dựng Đảng;\n- Lưu Chi bộ.')
-    .split('\n')
-    .filter((l) => l.trim().length > 0);
-
   const reportBlocks = useMemo<ReportBlock[]>(() => {
+    const recipientsLines = (settings.recipients || '- Ban Xây dựng Đảng;\n- Lưu Chi bộ.')
+      .split('\n')
+      .filter((l) => l.trim().length > 0);
     const blocks: ReportBlock[] = [];
 
     // II- heading + 1. Trắc nghiệm table
@@ -730,11 +729,13 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
     });
 
     return blocks;
-  }, [report, settings, recipientsLines]);
+  }, [report, settings]);
 
   const measureHostRef = useRef<HTMLDivElement | null>(null);
   const sentenceProbeRef = useRef<HTMLDivElement | null>(null);
-  const [bodyPages, setBodyPages] = useState<ReportBlock[][]>([reportBlocks]);
+  const lastLayoutSigRef = useRef<string>('');
+  const lastBlocksRef = useRef<ReportBlock[] | null>(null);
+  const [bodyPages, setBodyPages] = useState<ReportBlock[][]>(() => [reportBlocks]);
 
   useLayoutEffect(() => {
     const runPagination = () => {
@@ -800,7 +801,15 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
         safePagePx
       );
 
-      setBodyPages(pages.length > 0 ? pages : [reportBlocks]);
+      const nextPages = pages.length > 0 ? pages : [reportBlocks];
+      const nextSig = nextPages
+        .map((pg) => pg.map((b) => `${b.key}:${b.text ? b.text.length : 0}:${b.isContinuation ? 1 : 0}`).join(','))
+        .join('|');
+      if (nextSig !== lastLayoutSigRef.current || reportBlocks !== lastBlocksRef.current) {
+        lastLayoutSigRef.current = nextSig;
+        lastBlocksRef.current = reportBlocks;
+        setBodyPages(nextPages);
+      }
     };
 
     runPagination();
