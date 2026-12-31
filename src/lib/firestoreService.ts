@@ -375,6 +375,13 @@ export async function saveReportSettings(settings: ReportSettings): Promise<void
       recipients: (settings.recipients ?? '').slice(0, 400),
       secretaryName: clampStr(settings.secretaryName, 120),
       adminPasswordHash: clampStr(settings.adminPasswordHash, 128),
+      isExamOpen: settings.isExamOpen !== false,
+      examLockMessage: clampStr(settings.examLockMessage, 500),
+      examDurationMinutes: clampNum(
+        typeof settings.examDurationMinutes === 'number' ? settings.examDurationMinutes : 60,
+        5,
+        240
+      ),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

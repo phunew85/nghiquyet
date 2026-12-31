@@ -113,6 +113,9 @@
         "recipients": { "type": "string", "maxLength": 400 },
         "secretaryName": { "type": "string", "maxLength": 120 },
         "adminPasswordHash": { "type": "string", "maxLength": 128 },
+        "isExamOpen": { "type": "boolean" },
+        "examLockMessage": { "type": "string", "maxLength": 500 },
+        "examDurationMinutes": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [

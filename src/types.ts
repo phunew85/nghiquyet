@@ -105,6 +105,11 @@ export interface ReportSettings {
   // Security (salted SHA-256 hash of admin password)
   adminPasswordHash?: string;
 
+  // Exam portal control
+  isExamOpen?: boolean;
+  examLockMessage?: string;
+  examDurationMinutes?: number;
+
   updatedAt?: Timestamp | null;
 }
 
@@ -137,6 +142,10 @@ export const DEFAULT_REPORT_SETTINGS: ReportSettings = {
   recipients: '- Ban Xây dựng Đảng;\n- Lưu Chi bộ.',
   secretaryName: '',
   adminPasswordHash: '',
+  isExamOpen: true,
+  examLockMessage:
+    'Đợt tổ chức nghiên cứu, học tập và kiểm tra nhận thức hiện đã kết thúc theo quy định. Đề nghị các đồng chí liên hệ Cấp ủy để được hướng dẫn.',
+  examDurationMinutes: 60,
 };
 
 export function parseBranchList(settings: ReportSettings): string[] {

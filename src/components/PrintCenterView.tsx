@@ -1,6 +1,12 @@
-import { Printer } from 'lucide-react';
+import { FileDown, Printer } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { aggregateReportData } from '../lib/stats';
+import {
+  exportEvaluationFormDocx,
+  exportMemberSummaryDocx,
+  exportQuestionBankDocx,
+  exportReportAndAppendixDocx,
+} from '../lib/wordExport';
 import { EvaluationSubmission, parseBranchList, ReportSettings } from '../types';
 import { EvaluationFormPrint } from './print/EvaluationFormPrint';
 import { MemberSummaryPrint, RosterSortMode } from './print/MemberSummaryPrint';
@@ -29,6 +35,8 @@ export function PrintCenterView({
   const [branchFilter, setBranchFilter] = useState<string>('__all__');
   const [sortMode, setSortMode] = useState<RosterSortMode>('name');
   const [showAnswers, setShowAnswers] = useState(false);
+  const [exportingWord, setExportingWord] = useState(false);
+  const [wordError, setWordError] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialDocType) setDocType(initialDocType);
@@ -74,6 +82,29 @@ export function PrintCenterView({
     selectedSubId === '__blank__'
       ? null
       : submissions.find((s) => s.id === selectedSubId) || null;
+
+  const handleExportWord = async () => {
+    setWordError(null);
+    setExportingWord(true);
+    try {
+      if (docType === 'evaluation') {
+        await exportEvaluationFormDocx(chosenSubmission, settings);
+      } else if (docType === 'report') {
+        await exportReportAndAppendixDocx(reportData, reportSettingsForPrint);
+      } else if (docType === 'roster') {
+        await exportMemberSummaryDocx(filteredSubs, reportData, reportSettingsForPrint, {
+          showBranchColumnNote: branchFilter === '__all__' && branchOptions.length > 1,
+          sortMode,
+        });
+      } else {
+        await exportQuestionBankDocx(showAnswers);
+      }
+    } catch {
+      setWordError('Không thể tạo file Word. Vui lòng thử lại.');
+    } finally {
+      setExportingWord(false);
+    }
+  };
 
   return (
     <div className="print-section-root py-6">
@@ -184,6 +215,16 @@ export function PrintCenterView({
 
             <button
               type="button"
+              onClick={handleExportWord}
+              disabled={exportingWord}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FileDown className="w-4 h-4" />
+              <span>{exportingWord ? 'Đang tạo...' : 'Xuất Word (.docx)'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => window.print()}
               className="inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold text-white bg-[#1C1917] hover:bg-[#292524] rounded-md transition-colors cursor-pointer whitespace-nowrap"
             >
@@ -192,10 +233,14 @@ export function PrintCenterView({
             </button>
           </div>
         </div>
+        {wordError && (
+          <p className="text-xs text-[#B91C1C] mt-2">{wordError}</p>
+        )}
         <p className="text-xs text-[#78716C] mt-2">
-          Mẹo in đẹp: Trong hộp thoại in của trình duyệt, chọn khổ giấy <strong>A4</strong>, tỷ lệ{' '}
+          Có thể tải file <strong>Word (.docx)</strong> để chỉnh sửa thêm trên Microsoft Word, hoặc
+          bấm <strong>In / Xuất PDF</strong> (chọn khổ <strong>A4</strong>, tỷ lệ{' '}
           <strong>100%</strong>, lề <strong>Không (None)</strong> và tắt{' '}
-          <strong>Tiêu đề & chân trang (Headers and footers)</strong>.
+          <strong>Headers and footers</strong>).
         </p>
       </div>
 

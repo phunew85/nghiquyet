@@ -209,6 +209,9 @@ service cloud.firestore {
         'recipients',
         'secretaryName',
         'adminPasswordHash',
+        'isExamOpen',
+        'examLockMessage',
+        'examDurationMinutes',
         'updatedAt'
       ]) &&
       isOptString(data, 'higherCommitteeName', 180) &&
@@ -236,6 +239,9 @@ service cloud.firestore {
       isOptString(data, 'recipients', 400) &&
       isOptString(data, 'secretaryName', 120) &&
       isOptString(data, 'adminPasswordHash', 128) &&
+      isOptBool(data, 'isExamOpen') &&
+      isOptString(data, 'examLockMessage', 500) &&
+      isOptNumberInRange(data, 'examDurationMinutes', 5, 240) &&
       data.updatedAt is timestamp;
     }
 

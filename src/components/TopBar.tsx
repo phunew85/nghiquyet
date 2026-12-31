@@ -1,5 +1,6 @@
 import { Lock, LogOut, Menu, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
+import partyBannerBg from '../assets/images/party_banner_bg_1798714716871.jpg';
 import { formatBranchTitle, ReportSettings } from '../types';
 import { PartyFlag } from './PartyEmblem';
 
@@ -49,125 +50,114 @@ export function TopBar({
 
   return (
     <div className="no-print">
-      {/* Level 1: Slim authoritative micro-bar */}
-      <div className="bg-[#4B070A] text-[#FDE68A]/90 border-b border-[#D4AF37]/30">
+      {/* Tầng 1: Dải tiêu chuẩn cấp ủy cấp trên & thời gian */}
+      <div className="bg-[#450609] text-[#FDE68A] border-b border-[#D4AF37]/40">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-8 flex items-center justify-between gap-4 text-[11px] tracking-[0.04em]">
           <div className="flex items-center gap-2 min-w-0 truncate">
-            <span className="font-semibold uppercase text-[#FDE68A]">
+            <span className="font-bold uppercase text-[#FDE047]">
               Đảng Cộng sản Việt Nam
             </span>
             {settings.higherCommitteeName && (
               <>
-                <span aria-hidden="true" className="text-[#D4AF37]/60">
-                  ·
+                <span aria-hidden="true" className="text-[#D4AF37]/70">
+                  *
                 </span>
-                <span className="truncate text-[#F5EFE6]/90 uppercase">
+                <span className="truncate text-[#F5EFE6]/95 uppercase font-medium">
                   {settings.higherCommitteeName}
                 </span>
               </>
             )}
           </div>
-          <div className="hidden sm:flex items-center gap-2 text-[#F5EFE6]/80 shrink-0 capitalize">
-            <span>{todayStr}</span>
-            <span aria-hidden="true" className="text-[#D4AF37]/60">
-              ·
+          <div className="hidden sm:flex items-center gap-2 text-[#F5EFE6]/85 shrink-0">
+            <span className="capitalize">{todayStr}</span>
+            <span aria-hidden="true" className="text-[#D4AF37]/70">
+              |
             </span>
-            <span className="normal-case">{settings.provinceLocation || 'tỉnh Đắk Lắk'}</span>
+            <span>{settings.provinceLocation || 'tỉnh Đắk Lắk'}</span>
           </div>
         </div>
       </div>
 
-      {/* Level 2: Ceremonial institutional masthead */}
-      <div className="relative bg-[#6E0B0F] text-white border-b-2 border-[#D4AF37] overflow-hidden">
-        {/* Background artwork layer with graceful Đông Sơn drum & lotus motif */}
+      {/* Tầng 2: Tiêu đề nghi thức theo thể thức Đảng Cộng sản Việt Nam */}
+      <div className="relative bg-[#6E0B0F] text-white overflow-hidden">
         <img
-          src="/src/assets/images/party_banner_bg_1798714716871.jpg"
+          src={partyBannerBg}
           alt=""
           aria-hidden="true"
-          referrerPolicy="no-referrer"
           className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-right opacity-95"
         />
 
-        {/* Measured gradient scrim ensuring sharp WCAG AA legibility + top gold trim */}
+        {/* Lớp phủ tạo độ tương phản chuẩn, dải viền vàng trên */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#4B0508]/88 via-[#6E0B0F]/55 to-[#3D0407]/35 border-t-[2px] border-[#FDE047]"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#450407]/92 via-[#6E0B0F]/68 to-[#3B0407]/58 border-t-[2px] border-[#FACC15]"
         />
 
-        {/* Main banner content container */}
-        <div
-          className="relative max-w-[1280px] mx-auto px-4 sm:px-6 py-7 sm:py-9 lg:py-10"
-          style={{ fontFamily: 'var(--font-roboto)' }}
-        >
+        <div className="relative max-w-[1280px] mx-auto px-4 sm:px-6 py-6 sm:py-8 lg:py-9">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+            {/* Bên trái: Cờ Đảng chuẩn QĐ 99-QĐ/TW + Hệ thống tổ chức Đảng theo thứ bậc */}
             <div className="flex items-center gap-4 sm:gap-6 min-w-0">
-              {/* Party Flag inside crisp double-accent gold frame */}
-              <div className="shrink-0 p-1.5 bg-[#460508]/85 border border-[#EAB308]/85 rounded-[4px] shadow-[0_6px_22px_rgba(0,0,0,0.42)]">
-                <div className="border border-[#FDE68A]/40 p-[1px] rounded-[2px]">
-                  <PartyFlag className="w-[68px] h-[45px] sm:w-[92px] sm:h-[61px] block" />
-                </div>
+              <div className="shrink-0 shadow-[0_6px_20px_rgba(0,0,0,0.45)]">
+                <PartyFlag className="w-[72px] h-[48px] sm:w-[96px] sm:h-[64px] block" />
               </div>
 
-              {/* Vertical architectural separator */}
               <div
                 aria-hidden="true"
-                className="hidden sm:block w-px h-[72px] shrink-0 bg-gradient-to-b from-transparent via-[#FDE68A]/70 to-transparent"
+                className="hidden sm:block w-[1px] h-[76px] shrink-0 bg-gradient-to-b from-transparent via-[#FDE047]/80 to-transparent"
               />
 
               <div className="min-w-0">
-                <h1 className="text-[18px] sm:text-[24px] lg:text-[28px] font-bold tracking-[0.015em] text-white leading-[1.22] uppercase text-balance drop-shadow-[0_2px_4px_rgba(0,0,0,0.38)]">
+                <h1 className="font-serif text-[19px] sm:text-[25px] lg:text-[28px] font-bold tracking-[0.015em] text-white leading-[1.2] uppercase text-balance drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)]">
                   {settings.parentCommitteeName}
                 </h1>
 
-                {/* Subtle executive gold accent divider */}
-                <div
-                  aria-hidden="true"
-                  className="w-24 sm:w-32 h-[2px] bg-gradient-to-r from-[#FDE047] via-[#D4AF37] to-transparent my-2.5"
-                />
-
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                  <span className="text-[13px] sm:text-[15px] font-bold tracking-[0.1em] text-[#FDE047] uppercase drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
+                {/* Tên chi bộ kèm dấu hoa thị (*) đúng thể thức văn bản Đảng */}
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1.5">
+                  <span className="font-serif text-[14px] sm:text-[16px] font-bold tracking-[0.08em] text-[#FDE047] uppercase drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]">
                     {settings.branchName}
                   </span>
-                  <span aria-hidden="true" className="hidden sm:inline text-[#FDE68A]/65">
-                    |
+                  <span aria-hidden="true" className="text-[#FDE047] font-bold leading-none">
+                    *
                   </span>
-                  <span className="text-[12.5px] sm:text-[13.5px] font-normal text-[#FEF3C7]/95 leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.3)]">
-                    Cổng thi trắc nghiệm, đánh giá nhận thức và tổng hợp báo cáo văn bản của Đảng
+                  <span className="text-[12px] sm:text-[13.5px] font-normal text-[#FDE68A]/95 leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
+                    Cổng kiểm tra, đánh giá nhận thức và tổng hợp báo cáo văn bản của Đảng
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Right refined institutional event block */}
-            <div className="hidden lg:flex flex-col items-end text-right shrink-0 bg-[#3B0407]/55 backdrop-blur-[2px] border border-[#D4AF37]/50 px-5 py-3.5 rounded-[4px] shadow-[0_4px_16px_rgba(0,0,0,0.22)]">
-              <div className="text-[10.5px] font-medium uppercase tracking-[0.14em] text-[#FDE68A]">
-                Kỳ kiểm tra, đánh giá
+            {/* Bên phải: Quốc hiệu / Tiêu đề Đảng + địa danh, đợt học tập (theo thể thức HD 05-HD/VPTW) */}
+            <div className="hidden lg:flex flex-col items-center text-center shrink-0 pl-8 border-l border-[#FDE047]/35">
+              <div className="font-serif text-[13.5px] font-bold uppercase tracking-[0.06em] text-[#FDE047] border-b-[1.5px] border-[#FDE047] pb-1 leading-none whitespace-nowrap">
+                Đảng Cộng sản Việt Nam
               </div>
-              <div className="text-[15px] font-bold text-white mt-1 max-w-[260px] leading-snug">
-                {settings.studyBatchLabel || 'Đợt học tập ngày 24/12/2026'}
+              <div className="text-[13px] font-semibold text-white mt-2.5 max-w-[270px] leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]">
+                {settings.studyBatchLabel || 'Đợt học tập, quán triệt ngày 24/12/2026'}
               </div>
-              <div className="text-[12px] font-normal text-[#FECACA] mt-1 tabular-nums">
-                {settings.reportPlace} · Năm {settings.reportYear || '2027'}
+              <div className="font-serif italic text-[12.5px] text-[#FEF3C7]/90 mt-1 tabular-nums">
+                {settings.reportPlace}, năm {settings.reportYear || '2027'}
               </div>
             </div>
           </div>
         </div>
+
+        {/* Đường viền kép vàng - đỏ sẫm kết thúc phần tiêu đề nghi thức */}
+        <div className="relative h-[3px] w-full bg-gradient-to-r from-[#B8860B] via-[#FDE047] to-[#B8860B]" />
+        <div className="relative h-[2px] w-full bg-[#450609]" />
+        <div className="relative h-[1px] w-full bg-[#D4AF37]/75" />
       </div>
 
-      {/* Level 3: Slim sticky 3-zone navigation strip (mobile sticky height = 48px < 15%) */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-[#DED8CE] shadow-[0_1px_3px_rgba(28,25,23,0.04)]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line brand mark */}
+      {/* Tầng 3: Thanh điều hướng chính (sticky gọn nhẹ 48px) */}
+      <header className="sticky top-0 z-40 bg-white/97 backdrop-blur border-b border-[#D9D1C3] shadow-[0_1px_3px_rgba(28,25,23,0.06)]">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-6">
           <button
             type="button"
             onClick={() => handleSelect('exam')}
-            className="text-sm font-bold tracking-tight text-[#8F1519] whitespace-nowrap shrink-0 cursor-pointer max-w-[200px] truncate focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8F1519]"
+            className="font-serif text-[15px] font-bold tracking-[0.01em] text-[#8F1519] whitespace-nowrap shrink-0 cursor-pointer max-w-[210px] truncate uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8F1519]"
           >
             {shortBranch}
           </button>
 
-          {/* Zone 2: Clean single-line text nav links */}
           <nav className="hidden md:flex items-center gap-7" aria-label="Điều hướng chính">
             {navItems.map((item) => {
               const isActive = activeView === item.id;
@@ -177,7 +167,7 @@ export function TopBar({
                   type="button"
                   onClick={() => handleSelect(item.id)}
                   className={`relative py-1 inline-flex items-center gap-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    isActive ? 'text-[#8F1519]' : 'text-[#57534E] hover:text-[#1C1917]'
+                    isActive ? 'text-[#8F1519] font-semibold' : 'text-[#44403C] hover:text-[#8F1519]'
                   }`}
                 >
                   {item.locked && <Lock className="w-3.5 h-3.5 text-[#A8A29E]" />}
@@ -189,14 +179,13 @@ export function TopBar({
                     />
                   )}
                   {isActive && (
-                    <span className="absolute left-0 right-0 -bottom-[10px] h-[2px] bg-[#8F1519]" />
+                    <span className="absolute left-0 right-0 -bottom-[10px] h-[2.5px] bg-[#8F1519]" />
                   )}
                 </button>
               );
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action */}
           <div className="flex items-center gap-2 shrink-0">
             {isAdminUnlocked ? (
               <button
@@ -230,7 +219,7 @@ export function TopBar({
           </div>
         </div>
 
-        {/* Mobile menu */}
+        {/* Thực đơn di động */}
         {mobileOpen && (
           <div className="md:hidden border-t border-[#E5E0D8] bg-white px-4 py-3 space-y-1">
             {navItems.map((item) => (

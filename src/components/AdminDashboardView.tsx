@@ -1,14 +1,19 @@
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
+  Clock,
   Download,
   KeyRound,
+  Lock,
   Plus,
   Printer,
   RotateCcw,
   Save,
   Search,
+  Settings,
   Trash2,
+  Unlock,
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -31,6 +36,7 @@ import {
   getClassificationLabel,
   isFullyStudied,
 } from '../lib/stats';
+import { exportEvaluationFormDocx } from '../lib/wordExport';
 import {
   EvaluationSubmission,
   parseBranchList,
@@ -38,7 +44,9 @@ import {
   ReportSettings,
 } from '../types';
 
-type AdminTab = 'list' | 'stats' | 'settings' | 'security';
+import { Analytics3DView } from './Analytics3DView';
+
+type AdminTab = 'list' | 'analytics' | 'stats' | 'settings' | 'security';
 
 interface AdminDashboardViewProps {
   submissions: EvaluationSubmission[];
@@ -83,6 +91,7 @@ export function AdminDashboardView({
   // Settings form state
   const [settingsDraft, setSettingsDraft] = useState<ReportSettings>(settings);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [togglingExam, setTogglingExam] = useState(false);
 
   // Change password state
   const [newPwd, setNewPwd] = useState('');
@@ -137,12 +146,42 @@ export function AdminDashboardView({
       .sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi'));
   }, [branchScopedSubmissions, searchText, filterMode]);
 
+  const isExamOpen = settings.isExamOpen !== false;
+  const examDurationMinutes = Number(settings.examDurationMinutes) >= 5 ? Number(settings.examDurationMinutes) : 60;
+
+  const handleToggleExamOpen = async () => {
+    setTogglingExam(true);
+    const nextOpen = !isExamOpen;
+    try {
+      await onSaveSettings({
+        ...settings,
+        isExamOpen: nextOpen,
+        examDurationMinutes,
+        adminPasswordHash: settings.adminPasswordHash || '',
+      });
+      setSettingsDraft((prev) => ({ ...prev, isExamOpen: nextOpen }));
+      showToast(
+        nextOpen
+          ? 'Đã MỞ cổng làm bài thi trực tuyến. Đảng viên có thể vào làm bài.'
+          : 'Đã KHÓA cổng làm bài thi trực tuyến. Trang làm bài hiện tạm ngừng tiếp nhận.'
+      );
+    } finally {
+      setTogglingExam(false);
+    }
+  };
+
   const handleSaveSettingsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingSettings(true);
     try {
+      const normalizedDuration = Math.min(
+        240,
+        Math.max(5, Math.round(Number(settingsDraft.examDurationMinutes) || 60))
+      );
       await onSaveSettings({
         ...settingsDraft,
+        examDurationMinutes: normalizedDuration,
+        isExamOpen: settingsDraft.isExamOpen !== false,
         adminPasswordHash: settings.adminPasswordHash || '',
       });
       showToast('Đã lưu cấu hình đơn vị và báo cáo. Toàn bộ giao diện & mẫu in đã cập nhật.');
@@ -174,122 +213,259 @@ export function AdminDashboardView({
     }
   };
 
+  const evaluatedPct =
+    scopedReport.eligibleMembers > 0
+      ? Math.min(100, (scopedReport.evaluatedCount / scopedReport.eligibleMembers) * 100)
+      : 0;
+  const confirmedPct =
+    scopedReport.evaluatedCount > 0
+      ? Math.min(100, (scopedReport.confirmedCount / scopedReport.evaluatedCount) * 100)
+      : 0;
+
   return (
-    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-8 space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#E5E0D8] pb-5">
-        <div>
-          <div className="text-xs text-[#57534E] mb-1">
-            {settings.branchName} · {settings.parentCommitteeName}
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-7 space-y-6">
+      {/* Executive Header Card */}
+      <section className="bg-white border border-[#E5E0D8] rounded-xl overflow-hidden">
+        <div className="h-[3px] bg-gradient-to-r from-[#8F1519] via-[#D4AF37] to-[#8F1519]" />
+        <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-xs text-[#57534E] mb-1">
+              <span className="font-medium text-[#1C1917]">{settings.branchName}</span> ·{' '}
+              {settings.parentCommitteeName}
+            </div>
+            <h1 className="text-xl sm:text-2xl font-bold text-[#2C0B0D] tracking-[-0.01em]">
+              Quản trị: Chấm điểm, Thống kê 3D/4D & Điều hành đợt thi
+            </h1>
           </div>
-          <h1 className="text-2xl font-bold text-[#1C1917]">
-            Quản trị: Chấm điểm, Thống kê & Cấu hình đơn vị
-          </h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {branchOptions.length > 1 && (
-            <select
-              value={branchFilter}
-              onChange={(e) => setBranchFilter(e.target.value)}
-              className="px-3 py-2 text-xs border border-[#D6D0C6] rounded-md bg-white text-[#1C1917]"
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {branchOptions.length > 1 && (
+              <select
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                className="px-3 py-2 text-xs border border-[#D6D0C6] rounded-lg bg-white text-[#1C1917]"
+              >
+                <option value="__all__">Tất cả chi bộ ({submissions.length})</option>
+                {branchOptions.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={() => setPaperOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#1C1917] bg-white border border-[#D6D0C6] hover:bg-[#F5F2ED] rounded-lg cursor-pointer"
             >
-              <option value="__all__">Tất cả chi bộ ({submissions.length})</option>
-              {branchOptions.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            type="button"
-            onClick={() => setPaperOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#1C1917] bg-white border border-[#D6D0C6] hover:bg-[#F5F2ED] rounded-md cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Nhập phiếu giấy</span>
-          </button>
-          <button
-            type="button"
-            onClick={onGoPrintRoster}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#8F1519] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] rounded-md cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>In DS xếp loại</span>
-          </button>
-          <button
-            type="button"
-            onClick={onGoPrintReport}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>In Báo cáo & Phụ lục</span>
-          </button>
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nhập phiếu giấy</span>
+            </button>
+            <button
+              type="button"
+              onClick={onGoPrintRoster}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#8F1519] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>In DS xếp loại</span>
+            </button>
+            <button
+              type="button"
+              onClick={onGoPrintReport}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>In Báo cáo & Phụ lục</span>
+            </button>
+          </div>
         </div>
-      </div>
+
+        {/* Exam Portal Open / Lock Control Bar */}
+        <div
+          className={`px-5 sm:px-6 py-3.5 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            isExamOpen
+              ? 'bg-[#F0FDF4]/70 border-[#BBF7D0]'
+              : 'bg-[#FEF2F2]/80 border-[#FECACA]'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
+                isExamOpen
+                  ? 'bg-white border-[#BBF7D0] text-[#166534]'
+                  : 'bg-white border-[#FECACA] text-[#8F1519]'
+              }`}
+            >
+              {isExamOpen ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
+                <span className="font-semibold text-[#1C1917]">Cổng làm bài thi trực tuyến:</span>
+                <span className={`font-bold ${isExamOpen ? 'text-[#166534]' : 'text-[#8F1519]'}`}>
+                  {isExamOpen ? 'Đang mở tiếp nhận' : 'Đã tạm khóa'}
+                </span>
+                <span aria-hidden="true" className="text-[#A8A29E] hidden sm:inline">
+                  ·
+                </span>
+                <span className="inline-flex items-center gap-1 text-xs text-[#44403C] tabular-nums">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Thời gian: {examDurationMinutes} phút / lượt</span>
+                </span>
+              </div>
+              <div className="text-xs text-[#57534E] truncate mt-0.5">
+                {isExamOpen
+                  ? 'Đảng viên có thể truy cập làm bài và nộp phiếu đánh giá trực tuyến.'
+                  : settings.examLockMessage || 'Trang làm bài đã tạm khóa khi kết thúc đợt thi.'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsDraft(settings);
+                setTab('settings');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#44403C] bg-white border border-[#D6D0C6] hover:bg-[#FAF8F5] rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>Cấu hình thông báo</span>
+            </button>
+            <button
+              type="button"
+              disabled={togglingExam}
+              onClick={handleToggleExamOpen}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                isExamOpen
+                  ? 'bg-[#8F1519] hover:bg-[#6E0B0F] text-white'
+                  : 'bg-[#166534] hover:bg-[#14532D] text-white'
+              }`}
+            >
+              {isExamOpen ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+              <span>
+                {togglingExam
+                  ? 'Đang cập nhật...'
+                  : isExamOpen
+                    ? 'Khóa cổng thi'
+                    : 'Mở lại cổng thi'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
 
       {notice && (
-        <div className="flex items-center gap-2 text-sm text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-4 py-2.5 rounded-md">
+        <div className="flex items-center gap-2 text-sm text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-4 py-3 rounded-lg">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{notice}</span>
         </div>
       )}
 
-      {/* 4-column summary strip */}
+      {/* 4-column executive KPI strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
-          <div className="text-xs text-[#57534E] mb-1">Tổng số đảng viên</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-[#1C1917]">
-            {scopedReport.totalMembers}
+        <div className="bg-white border border-[#E5E0D8] rounded-xl p-5 flex flex-col justify-between">
+          <div>
+            <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#78716C] mb-1.5">
+              Tổng số đảng viên
+            </div>
+            <div className="text-[28px] font-bold font-mono tabular-nums text-[#1C1917] leading-tight">
+              {scopedReport.totalMembers}
+            </div>
           </div>
-          <div className="text-xs text-[#78716C] tabular-nums mt-0.5">
-            Thuộc diện: {scopedReport.eligibleMembers} · Miễn: {scopedReport.exemptMembers}
+          <div className="mt-3 pt-2.5 border-t border-[#F0ECE4] text-xs text-[#57534E] tabular-nums">
+            Thuộc diện: <strong className="text-[#1C1917]">{scopedReport.eligibleMembers}</strong> ·
+            Miễn: <strong className="text-[#1C1917]">{scopedReport.exemptMembers}</strong>
           </div>
         </div>
-        <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
-          <div className="text-xs text-[#57534E] mb-1">Đã kiểm tra / nộp phiếu</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-[#1C1917]">
-            {scopedReport.evaluatedCount}
+
+        <div className="bg-white border border-[#E5E0D8] rounded-xl p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#78716C]">
+                Đã nộp phiếu
+              </span>
+              <span className="text-xs font-mono tabular-nums font-semibold text-[#1C1917]">
+                {evaluatedPct.toFixed(0)}%
+              </span>
+            </div>
+            <div className="text-[28px] font-bold font-mono tabular-nums text-[#1C1917] leading-tight">
+              {scopedReport.evaluatedCount}
+            </div>
+            <div className="mt-2 h-1 w-full bg-[#EFECE6] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#1C1917] transition-all duration-300"
+                style={{ width: `${evaluatedPct}%` }}
+              />
+            </div>
           </div>
-          <div className="text-xs text-[#78716C] tabular-nums mt-0.5">
-            Chưa kiểm tra: {scopedReport.notEvaluatedCount}
+          <div className="mt-2.5 text-xs text-[#57534E] tabular-nums">
+            Chưa nộp: {scopedReport.notEvaluatedCount}
             {scopedReport.returnedCount > 0 ? (
-              <span className="text-[#B45309] font-medium">
+              <span className="text-[#B45309] font-semibold">
                 {' '}
                 · Trả lại: {scopedReport.returnedCount}
               </span>
             ) : null}
           </div>
         </div>
-        <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
-          <div className="text-xs text-[#57534E] mb-1">Đã xác nhận hoàn thành</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-[#166534]">
-            {scopedReport.confirmedCount}
+
+        <div className="bg-white border border-[#E5E0D8] rounded-xl p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#78716C]">
+                Đã xác nhận
+              </span>
+              <span className="text-xs font-mono tabular-nums font-semibold text-[#166534]">
+                {confirmedPct.toFixed(0)}%
+              </span>
+            </div>
+            <div className="text-[28px] font-bold font-mono tabular-nums text-[#166534] leading-tight">
+              {scopedReport.confirmedCount}
+            </div>
+            <div className="mt-2 h-1 w-full bg-[#EFECE6] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#166534] transition-all duration-300"
+                style={{ width: `${confirmedPct}%` }}
+              />
+            </div>
           </div>
-          <div className="text-xs text-[#78716C] tabular-nums mt-0.5">
-            Tốt: {scopedReport.ratedGood} · Đạt: {scopedReport.ratedPass} · Chưa đạt:{' '}
+          <div className="mt-2.5 text-xs text-[#57534E] tabular-nums">
+            Tốt: {scopedReport.ratedGood} · Đạt: {scopedReport.ratedPass} · CĐ:{' '}
             {scopedReport.ratedFail}
           </div>
         </div>
-        <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
-          <div className="text-xs text-[#57534E] mb-1">Tỷ lệ trả lời đúng (36 câu)</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-[#8F1519]">
-            {scopedReport.overallQuizPercent.toFixed(1)}%
+
+        <div className="bg-white border border-[#E5E0D8] rounded-xl p-5 flex flex-col justify-between">
+          <div>
+            <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#78716C] mb-1.5">
+              Trắc nghiệm đúng (36 câu)
+            </div>
+            <div className="text-[28px] font-bold font-mono tabular-nums text-[#8F1519] leading-tight">
+              {scopedReport.overallQuizPercent.toFixed(1)}%
+            </div>
+            <div className="mt-2 h-1 w-full bg-[#EFECE6] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#8F1519] transition-all duration-300"
+                style={{ width: `${Math.min(100, scopedReport.overallQuizPercent)}%` }}
+              />
+            </div>
           </div>
-          <div className="text-xs text-[#78716C] tabular-nums mt-0.5">
+          <div className="mt-2.5 text-xs text-[#57534E] tabular-nums">
             {scopedReport.totalQuizCorrect}/{scopedReport.totalQuizResponses} lượt trả lời
           </div>
         </div>
       </div>
 
       {/* Sub-navigation tabs */}
-      <div className="flex items-center gap-1 p-1 bg-[#EFECE6] rounded-lg w-fit overflow-x-auto max-w-full">
+      <div className="flex items-center gap-1 p-1 bg-[#EFECE6] border border-[#E5E0D8] rounded-xl w-fit overflow-x-auto max-w-full">
         {(
           [
             { id: 'list', label: 'Danh sách & Chấm điểm' },
-            { id: 'stats', label: 'Thống kê 36 câu' },
-            { id: 'settings', label: 'Cấu hình Đảng bộ, Chi bộ' },
-            { id: 'security', label: 'Đổi mật khẩu quản trị' },
-          ] as { id: AdminTab; label: string }[]
+            { id: 'analytics', label: 'Biểu đồ 3D / 4D', icon: true },
+            { id: 'stats', label: 'Bảng thống kê 36 câu' },
+            { id: 'settings', label: 'Cấu hình đợt thi & Đơn vị' },
+            { id: 'security', label: 'Mật khẩu quản trị' },
+          ] as { id: AdminTab; label: string; icon?: boolean }[]
         ).map((t) => (
           <button
             key={t.id}
@@ -298,16 +474,22 @@ export function AdminDashboardView({
               setTab(t.id);
               if (t.id === 'settings') setSettingsDraft(settings);
             }}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === t.id
-                ? 'bg-white text-[#1C1917] shadow-sm'
+                ? 'bg-white text-[#1C1917] shadow-sm font-semibold'
                 : 'text-[#57534E] hover:text-[#1C1917]'
             }`}
           >
-            {t.label}
+            {t.icon && <BarChart3 className="w-3.5 h-3.5 text-[#8F1519]" />}
+            <span>{t.label}</span>
           </button>
         ))}
       </div>
+
+      {/* TAB: INTERACTIVE 3D / 4D ANALYTICS */}
+      {tab === 'analytics' && (
+        <Analytics3DView submissions={branchScopedSubmissions} settings={settings} />
+      )}
 
       {/* TAB 1: SUBMISSIONS & GRADING */}
       {tab === 'list' && (
@@ -452,6 +634,17 @@ export function AdminDashboardView({
                         </button>
                         <button
                           type="button"
+                          onClick={() => {
+                            void exportEvaluationFormDocx(s, settings).catch(() =>
+                              showToast('Không thể tạo file Word. Vui lòng thử lại.')
+                            );
+                          }}
+                          className="text-xs font-medium text-[#1D4ED8] hover:underline cursor-pointer"
+                        >
+                          Xuất Word
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => onPrintSubmission(s.id)}
                           className="text-xs font-medium text-[#44403C] hover:underline cursor-pointer"
                         >
@@ -545,13 +738,79 @@ export function AdminDashboardView({
         >
           <div>
             <h2 className="text-lg font-bold text-[#1C1917]">
-              Cấu hình đơn vị (dùng chung cho nhiều Đảng bộ, Chi bộ)
+              Cấu hình đơn vị & Điều khiển đợt thi
             </h2>
             <p className="text-xs text-[#57534E] mt-1 leading-relaxed">
               Thay đổi thông tin dưới đây sẽ cập nhật đồng bộ trên <strong>Header</strong>,{' '}
-              <strong>Footer</strong>, trang thi, <strong>Phiếu đánh giá nhận thức (5 trang)</strong>{' '}
-              và <strong>Báo cáo kèm Phụ lục (4 trang)</strong>.
+              <strong>Footer</strong>, trang thi, <strong>Phiếu đánh giá nhận thức</strong> và{' '}
+              <strong>Báo cáo kèm Phụ lục (A4)</strong>.
             </p>
+          </div>
+
+          {/* Exam Portal & Countdown Settings */}
+          <div className="rounded-xl border border-[#E5E0D8] bg-[#FAF8F5] p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#8F1519]" />
+              <h3 className="text-sm font-bold text-[#1C1917]">
+                Điều khiển đợt thi & Thời gian làm bài
+              </h3>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="flex items-start gap-3 bg-white border border-[#D6D0C6] rounded-lg px-4 py-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settingsDraft.isExamOpen !== false}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({ ...p, isExamOpen: e.target.checked }))
+                  }
+                  className="mt-0.5 w-4 h-4 accent-[#8F1519]"
+                />
+                <span className="text-xs leading-relaxed">
+                  <strong className="block text-sm text-[#1C1917]">
+                    Mở cổng làm bài thi trực tuyến
+                  </strong>
+                  Bỏ chọn để khóa trang làm bài khi kết thúc đợt tổ chức thi theo quy định.
+                </span>
+              </label>
+
+              <div>
+                <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                  Thời gian làm bài (phút, mặc định 60 phút)
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={240}
+                  value={settingsDraft.examDurationMinutes ?? 60}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({
+                      ...p,
+                      examDurationMinutes: Number(e.target.value) || 60,
+                    }))
+                  }
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D6D0C6] rounded-md"
+                />
+                <div className="text-[11px] text-[#78716C] mt-1">
+                  Cho phép cấu hình từ 5 đến 240 phút; hệ thống tự động đếm ngược trên trang thi.
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                  Thông báo hiển thị khi khóa cổng làm bài thi
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={settingsDraft.examLockMessage || ''}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({ ...p, examLockMessage: e.target.value }))
+                  }
+                  placeholder="Ví dụ: Đợt làm bài đánh giá nhận thức đã kết thúc theo thông báo của Cấp ủy..."
+                  className="w-full px-3 py-2 text-sm bg-white border border-[#D6D0C6] rounded-md"
+                />
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

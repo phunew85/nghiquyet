@@ -20,12 +20,12 @@
 }
 
 /* Official A4 Document Preview & Print Styles
- * Vietnamese Party/Administrative Standard (HD 36-HD/VPTW & ND 30/2020/ND-CP):
+ * Vietnamese Party/Administrative Standard (HD 05-HD/VPTW & ND 30/2020/ND-CP):
  * - Paper: A4 portrait (210mm x 297mm)
  * - Font: Times New Roman, regular upright, Unicode
  * - Margins: top 20mm, right 15mm, bottom 20mm, left 30mm (binding margin)
  *   -> Usable printable box: 165mm x 257mm
- * - Page number: Arabic numeral, centered at top margin (9mm from top edge), omitted on page 1
+ * - Page number: Arabic numeral, 13-14pt upright, centered at top margin (10mm from top edge), omitted on page 1
  */
 .doc-preview-desk {
   background-color: #e5e0d7;
@@ -171,11 +171,11 @@
 
 .doc-page-num {
   position: absolute;
-  top: 9mm;
+  top: 10mm;
   left: 30mm;
   right: 15mm;
   text-align: center;
-  font-size: 12.5pt;
+  font-size: 13pt;
   line-height: 1;
   font-weight: 400;
   color: #000000;
