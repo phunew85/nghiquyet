@@ -209,7 +209,7 @@ function MainApp() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-[#1C1917]">
+    <div className="print-app-shell min-h-screen flex flex-col bg-[#FAF8F5] text-[#1C1917]">
       <TopBar
         activeView={activeView}
         onChangeView={navigateTo}
@@ -222,7 +222,7 @@ function MainApp() {
         onAdminLogout={handleAdminLogout}
       />
 
-      <main className="flex-1">
+      <main className="print-main flex-1">
         {activeView === 'exam' && (
           <ExamView
             settings={settings}

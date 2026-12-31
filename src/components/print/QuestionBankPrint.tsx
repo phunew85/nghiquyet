@@ -17,10 +17,10 @@ interface QuestionPage {
   blocks: QuestionBlock[];
 }
 
-// Conservative height estimate in "line units" inside printable A4 box (170mm x ~252mm body).
+// Conservative height estimate in "line units" inside printable A4 box (165mm x 259mm).
 // At 11.5pt Times New Roman / line-height 1.32 (~5.3mm per line), ~45 line units fit comfortably.
-const PAGE_LINE_CAPACITY = 42;
-const CHARS_PER_LINE = 74;
+const PAGE_LINE_CAPACITY = 40;
+const CHARS_PER_LINE = 70;
 
 function estimateLines(text: string, charsPerLine = CHARS_PER_LINE): number {
   if (!text) return 0;

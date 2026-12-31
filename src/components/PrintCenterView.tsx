@@ -74,7 +74,7 @@ export function PrintCenterView({
       : submissions.find((s) => s.id === selectedSubId) || null;
 
   return (
-    <div className="py-6">
+    <div className="print-section-root py-6">
       {/* Control bar - hidden on print */}
       <div className="no-print max-w-[1160px] mx-auto px-4 sm:px-6 mb-6">
         <div className="bg-white border border-[#E5E0D8] rounded-lg p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">

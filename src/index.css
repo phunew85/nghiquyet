@@ -22,20 +22,21 @@
 /* Official A4 Document Preview & Print Styles
  * Vietnamese Party/Administrative Standard (HD 36-HD/VPTW & ND 30/2020/ND-CP):
  * - Paper: A4 portrait (210mm x 297mm)
- * - Font: Times New Roman, regular upright
- * - Margins: top 16–20mm, bottom 15–20mm, left 25–30mm (binding), right 15–20mm
- *   -> using 16mm 15mm 15mm 25mm (usable printable box: 170mm x 266mm)
+ * - Font: Times New Roman, regular upright, Unicode
+ * - Margins: top 20mm, right 15mm, bottom 18mm, left 30mm (binding margin)
+ *   -> Usable printable box: 165mm x 259mm
+ * - Page number: Arabic numeral, centered at top margin (9mm from top edge), omitted on page 1
  */
 .doc-preview-desk {
-  background-color: #e9e4dc;
+  background-color: #e5e0d7;
   border-radius: 10px;
-  padding: 24px 16px 32px;
-  box-shadow: inset 0 1px 3px rgba(28, 25, 23, 0.08);
+  padding: 28px 20px 36px;
+  box-shadow: inset 0 1px 4px rgba(28, 25, 23, 0.1);
 }
 
 .doc-sheet-item {
   width: 210mm;
-  margin: 0 auto 28px auto;
+  margin: 0 auto 36px auto;
 }
 
 .doc-sheet-item:last-child {
@@ -49,7 +50,7 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #57534e;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -63,19 +64,23 @@
   background-color: #ffffff;
   width: 210mm;
   height: 297mm;
-  padding: 16mm 15mm 15mm 25mm;
+  padding: 20mm 15mm 18mm 30mm;
   margin: 0 auto;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(28, 25, 23, 0.1);
+  border: 1px solid #c8c1b4;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
   position: relative;
   box-sizing: border-box;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
+  display: block;
 }
 
 .doc-sheet-body {
-  flex: 1;
-  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.doc-sheet p {
+  margin-top: 0;
 }
 
 .doc-sheet table {
@@ -91,6 +96,7 @@
   vertical-align: middle;
   word-wrap: break-word;
   overflow-wrap: break-word;
+  box-sizing: border-box;
 }
 
 .doc-sheet tr {
@@ -100,11 +106,11 @@
 
 .doc-header-grid {
   display: grid;
-  grid-template-columns: 53% 47%;
+  grid-template-columns: 52% 48%;
   text-align: center;
   align-items: start;
-  column-gap: 4mm;
-  margin-bottom: 14px;
+  column-gap: 3mm;
+  margin-bottom: 12px;
 }
 
 .doc-party-motto {
@@ -112,11 +118,12 @@
   display: inline-block;
   border-bottom: 1px solid #000000;
   padding-bottom: 2px;
+  line-height: 1.15;
   white-space: nowrap;
 }
 
 .doc-title-rule {
-  width: 28mm;
+  width: 30mm;
   height: 0;
   border-top: 1px solid #000000;
   margin: 5px auto 0 auto;
@@ -138,32 +145,43 @@
   flex: 1;
   min-width: 12mm;
   border-bottom: 1px dotted #000000;
-  line-height: 1.25;
+  line-height: 1.2;
   padding-left: 3px;
+}
+
+.doc-inline-dots {
+  display: inline-block;
+  border-bottom: 1px dotted #000000;
+  height: 0.95em;
+  vertical-align: baseline;
+  margin: 0 2px;
 }
 
 .doc-dotted-line {
   border-bottom: 1px dotted #1c1917;
-  height: 7.4mm;
+  height: 7.2mm;
   width: 100%;
   display: block;
 }
 
 .doc-page-num {
+  position: absolute;
+  top: 9mm;
+  left: 30mm;
+  right: 15mm;
   text-align: center;
-  font-size: 12pt;
+  font-size: 12.5pt;
   line-height: 1;
-  margin-top: -5mm;
-  margin-bottom: 5mm;
   font-weight: 400;
+  color: #000000;
 }
 
 .doc-circle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   border-radius: 9999px;
   border: 1.4px solid #000000;
   font-weight: 700;
@@ -211,11 +229,15 @@
   }
 
   html,
-  body {
+  body,
+  #root {
     background: #ffffff !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 210mm !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -224,25 +246,37 @@
     display: none !important;
   }
 
+  .print-app-shell,
+  .print-main,
+  .print-section-root,
   .print-only-container,
   .doc-preview-desk,
   .doc-sheet-wrapper {
+    display: block !important;
     margin: 0 !important;
     padding: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
     max-width: none !important;
     width: 210mm !important;
     background: #ffffff !important;
+    border: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;
     overflow: visible !important;
   }
 
   .doc-sheet-item {
+    display: block !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 210mm !important;
+    height: 296mm !important;
+    overflow: hidden !important;
     break-after: page;
     page-break-after: always;
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .doc-sheet-item:last-child {
@@ -251,12 +285,13 @@
   }
 
   .doc-sheet {
+    display: block !important;
     box-shadow: none !important;
     border: none !important;
     margin: 0 !important;
     width: 210mm !important;
-    height: 296.4mm !important;
-    padding: 16mm 15mm 15mm 25mm !important;
+    height: 296mm !important;
+    padding: 20mm 15mm 18mm 30mm !important;
     overflow: hidden !important;
   }
 }
@@ -273,4 +308,5 @@
     padding: 16px 12px 24px;
   }
 }
+
 

@@ -56,14 +56,22 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
           {group.appendixTitle}
         </div>
         <table style={{ fontSize: '10.5pt', lineHeight: 1.18 }}>
+          <colgroup>
+            <col style={{ width: '15%' }} />
+            <col style={{ width: '14%' }} />
+            <col style={{ width: '14%' }} />
+            <col style={{ width: '14%' }} />
+            <col style={{ width: '21.5%' }} />
+            <col style={{ width: '21.5%' }} />
+          </colgroup>
           <thead>
             <tr>
-              <th style={{ width: '15%', padding: '3px 4px' }}>Câu hỏi</th>
-              <th style={{ width: '14%', padding: '3px 4px' }}>Chọn A</th>
-              <th style={{ width: '14%', padding: '3px 4px' }}>Chọn B</th>
-              <th style={{ width: '14%', padding: '3px 4px' }}>Chọn C</th>
-              <th style={{ width: '21.5%', padding: '3px 4px' }}>Tổng số trả lời</th>
-              <th style={{ width: '21.5%', padding: '3px 4px' }}>Số trả lời đúng</th>
+              <th style={{ padding: '3px 4px' }}>Câu hỏi</th>
+              <th style={{ padding: '3px 4px' }}>Chọn A</th>
+              <th style={{ padding: '3px 4px' }}>Chọn B</th>
+              <th style={{ padding: '3px 4px' }}>Chọn C</th>
+              <th style={{ padding: '3px 4px' }}>Tổng số trả lời</th>
+              <th style={{ padding: '3px 4px' }}>Số trả lời đúng</th>
             </tr>
           </thead>
           <tbody>
@@ -148,12 +156,17 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
           I- KẾT QUẢ HỌC TẬP, QUÁN TRIỆT VÀ ĐÁNH GIÁ
         </div>
 
-        <table style={{ fontSize: '11.5pt', lineHeight: 1.22 }}>
+        <table style={{ fontSize: '11.2pt', lineHeight: 1.2 }}>
+          <colgroup>
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '71%' }} />
+            <col style={{ width: '20%' }} />
+          </colgroup>
           <thead>
             <tr>
-              <th style={{ width: '9%', padding: '4px 4px' }}>STT</th>
-              <th style={{ width: '71%', padding: '4px 6px' }}>Nội dung</th>
-              <th style={{ width: '20%', padding: '4px 4px' }}>
+              <th style={{ padding: '3.5px 4px' }}>STT</th>
+              <th style={{ padding: '3.5px 6px' }}>Nội dung</th>
+              <th style={{ padding: '3.5px 4px' }}>
                 Số lượng
                 <br />
                 (người)
@@ -300,22 +313,29 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
         >
           1. Kết quả kiểm tra trắc nghiệm
         </div>
-        <table style={{ fontSize: '11.5pt', lineHeight: 1.2, marginBottom: '10px' }}>
+        <table style={{ fontSize: '11.2pt', lineHeight: 1.2, marginBottom: '10px' }}>
+          <colgroup>
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '44%' }} />
+            <col style={{ width: '13%' }} />
+            <col style={{ width: '17%' }} />
+            <col style={{ width: '17%' }} />
+          </colgroup>
           <thead>
             <tr>
-              <th style={{ width: '9%', padding: '3.5px 4px' }}>STT</th>
-              <th style={{ width: '44%', padding: '3.5px 6px' }}>Nhóm văn bản</th>
-              <th style={{ width: '13%', padding: '3.5px 4px' }}>
+              <th style={{ padding: '3.5px 4px' }}>STT</th>
+              <th style={{ padding: '3.5px 6px' }}>Nhóm văn bản</th>
+              <th style={{ padding: '3.5px 4px' }}>
                 Số câu
                 <br />
                 hỏi
               </th>
-              <th style={{ width: '17%', padding: '3.5px 4px' }}>
+              <th style={{ padding: '3.5px 4px' }}>
                 Số lượt
                 <br />
                 trả lời đúng
               </th>
-              <th style={{ width: '17%', padding: '3.5px 4px' }}>
+              <th style={{ padding: '3.5px 4px' }}>
                 Tỷ lệ đúng
                 <br />
                 (%)
@@ -356,12 +376,17 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
         >
           2. Kết quả liên hệ, vận dụng và tham gia tuyên truyền
         </div>
-        <table style={{ fontSize: '11.5pt', lineHeight: 1.2, marginBottom: '8px' }}>
+        <table style={{ fontSize: '11.2pt', lineHeight: 1.2, marginBottom: '8px' }}>
+          <colgroup>
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '71%' }} />
+            <col style={{ width: '20%' }} />
+          </colgroup>
           <thead>
             <tr>
-              <th style={{ width: '9%', padding: '3.5px 4px' }}>STT</th>
-              <th style={{ width: '71%', padding: '3.5px 6px' }}>Nội dung</th>
-              <th style={{ width: '20%', padding: '3.5px 4px' }}>
+              <th style={{ padding: '3.5px 4px' }}>STT</th>
+              <th style={{ padding: '3.5px 6px' }}>Nội dung</th>
+              <th style={{ padding: '3.5px 4px' }}>
                 Số lượng
                 <br />
                 (người)
@@ -416,8 +441,8 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
           III- ĐÁNH GIÁ CHUNG
         </div>
 
-        <div style={{ fontSize: '11.5pt', lineHeight: 1.38, textAlign: 'justify' }}>
-          <div style={{ paddingLeft: '6mm', marginBottom: '8px' }}>
+        <div style={{ fontSize: '11.2pt', lineHeight: 1.34, textAlign: 'justify' }}>
+          <div style={{ paddingLeft: '6mm', marginBottom: '6px' }}>
             <div style={{ fontWeight: 700 }}>1. Kết quả đạt được:</div>
             {settings.achievements ? (
               <div style={{ whiteSpace: 'pre-wrap', textIndent: '8mm' }}>
@@ -425,13 +450,13 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
               </div>
             ) : (
               <div>
-                <div className="doc-dotted-line" />
-                <div className="doc-dotted-line" />
+                <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
+                <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
               </div>
             )}
           </div>
 
-          <div style={{ paddingLeft: '6mm', marginBottom: '8px' }}>
+          <div style={{ paddingLeft: '6mm', marginBottom: '6px' }}>
             <div style={{ fontWeight: 700 }}>
               2. Hạn chế, khó khăn, vướng mắc; nguyên nhân chưa hoàn thành:
             </div>
@@ -441,25 +466,25 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
               </div>
             ) : (
               <div>
-                <div className="doc-dotted-line" />
-                <div className="doc-dotted-line" />
+                <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
+                <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
               </div>
             )}
           </div>
 
-          <div style={{ paddingLeft: '6mm', marginBottom: '12px' }}>
+          <div style={{ paddingLeft: '6mm', marginBottom: '10px' }}>
             <div style={{ fontWeight: 700 }}>3. Kiến nghị, đề xuất (nếu có):</div>
             {settings.recommendations ? (
               <div style={{ whiteSpace: 'pre-wrap', textIndent: '8mm' }}>
                 {settings.recommendations}
               </div>
             ) : (
-              <div className="doc-dotted-line" />
+              <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
             )}
           </div>
         </div>
 
-        <p style={{ textIndent: '10mm', fontSize: '11.5pt', marginBottom: '14px' }}>
+        <p style={{ textIndent: '10mm', fontSize: '11.2pt', marginBottom: '10px' }}>
           Trên đây là Báo cáo kết quả thực hiện của {settings.reportAuthorLabel}.
         </p>
 
@@ -471,7 +496,7 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
             alignItems: 'start',
           }}
         >
-          <div style={{ fontSize: '11pt', lineHeight: 1.4 }}>
+          <div style={{ fontSize: '11pt', lineHeight: 1.38 }}>
             <div style={{ fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: '2px' }}>
               Nơi nhận:
             </div>
@@ -479,10 +504,10 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
               <div key={i}>{line}</div>
             ))}
           </div>
-          <div style={{ textAlign: 'center', fontSize: '12pt', lineHeight: 1.3 }}>
+          <div style={{ textAlign: 'center', fontSize: '12pt', lineHeight: 1.28 }}>
             <div style={{ fontWeight: 700 }}>T/M {settings.branchName}</div>
             <div style={{ fontWeight: 700 }}>BÍ THƯ</div>
-            <div style={{ height: '24mm' }} />
+            <div style={{ height: '21mm' }} />
             <div style={{ fontWeight: 700 }}>{settings.secretaryName || ''}</div>
           </div>
         </div>

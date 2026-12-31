@@ -48,14 +48,29 @@ function CheckBox({ checked }: { checked: boolean }) {
   return <span className="doc-checkbox">{checked ? '×' : ''}</span>;
 }
 
+function InlineDots({ width }: { width: string }) {
+  return <span className="doc-inline-dots" style={{ width }} />;
+}
+
+function AnswerTableColGroup() {
+  return (
+    <colgroup>
+      <col style={{ width: '18%' }} />
+      <col style={{ width: '27.33%' }} />
+      <col style={{ width: '27.33%' }} />
+      <col style={{ width: '27.34%' }} />
+    </colgroup>
+  );
+}
+
 function AnswerRow({ label, chosen }: { label: string; chosen?: string }) {
   return (
     <tr>
-      <td style={{ width: '20%', textAlign: 'left', paddingLeft: '10px', height: '6.8mm' }}>
+      <td style={{ textAlign: 'left', paddingLeft: '10px', height: '6.5mm' }}>
         {label}
       </td>
       {(['A', 'B', 'C'] as const).map((opt) => (
-        <td key={opt} style={{ width: '26.66%', textAlign: 'center', height: '6.8mm' }}>
+        <td key={opt} style={{ textAlign: 'center', height: '6.5mm' }}>
           {chosen === opt ? <span className="doc-circle">{opt}</span> : opt}
         </td>
       ))}
@@ -213,38 +228,38 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
             </div>
           </div>
 
-          <div className="doc-check-item" style={{ lineHeight: 1.5, marginBottom: '10px' }}>
+          <div className="doc-check-item" style={{ lineHeight: 1.48, marginBottom: '10px' }}>
             <CheckBox checked={Boolean(s?.studyLocalConf)} />
             <div>
               Học tập tại hội nghị của cấp ủy địa phương, cơ quan; thời gian học tập:{' '}
               {s?.studyLocalTime ? (
                 <span>{s.studyLocalTime}</span>
               ) : (
-                <span>................................</span>
+                <InlineDots width="26mm" />
               )}
               ; địa điểm:{' '}
               {s?.studyLocalLocation ? (
                 <span>{s.studyLocalLocation}</span>
               ) : (
-                <span>............................................................</span>
+                <InlineDots width="44mm" />
               )}
             </div>
           </div>
 
-          <div className="doc-check-item" style={{ lineHeight: 1.5 }}>
+          <div className="doc-check-item" style={{ lineHeight: 1.48 }}>
             <CheckBox checked={Boolean(s?.studyMakeupOrOther)} />
             <div>
               Tham gia hình thức khác (hoặc học bù) do chi bộ/đảng ủy tổ chức; thời gian học tập:{' '}
               {s?.studyMakeupTime ? (
                 <span>{s.studyMakeupTime}</span>
               ) : (
-                <span>................................</span>
+                <InlineDots width="26mm" />
               )}
               ; địa điểm:{' '}
               {s?.studyMakeupLocation ? (
                 <span>{s.studyMakeupLocation}</span>
               ) : (
-                <span>............................................................</span>
+                <InlineDots width="44mm" />
               )}
             </div>
           </div>
@@ -283,14 +298,15 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
           câu hỏi.
         </p>
 
-        <div className="doc-keep-together" style={{ marginBottom: '12px' }}>
+        <div className="doc-keep-together" style={{ marginBottom: '11px' }}>
           <div style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '3px', paddingLeft: '6mm' }}>
             Bảng số 1
           </div>
-          <table style={{ fontSize: '11pt', lineHeight: 1.25 }}>
+          <table style={{ fontSize: '11pt', lineHeight: 1.24 }}>
+            <AnswerTableColGroup />
             <thead>
               <tr>
-                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '5px 8px' }}>
+                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 7px' }}>
                   {g1.tableTitle}
                 </th>
               </tr>
@@ -307,10 +323,11 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
           <div style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '3px', paddingLeft: '6mm' }}>
             Bảng số 2
           </div>
-          <table style={{ fontSize: '11pt', lineHeight: 1.25 }}>
+          <table style={{ fontSize: '11pt', lineHeight: 1.24 }}>
+            <AnswerTableColGroup />
             <thead>
               <tr>
-                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '5px 8px' }}>
+                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 7px' }}>
                   {g2.tableTitle}
                 </th>
               </tr>
@@ -326,14 +343,15 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
 
       {/* =================== TRANG 3: BẢNG 3, 4, 5 & MỤC II =================== */}
       <SheetFrame page={3} total={5} label="Phiếu đánh giá · Phần 2 (Bảng 3, 4, 5 & Mục II)">
-        <div className="doc-keep-together" style={{ marginBottom: '9px' }}>
+        <div className="doc-keep-together" style={{ marginBottom: '8px' }}>
           <div style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '2px', paddingLeft: '6mm' }}>
             Bảng số 3
           </div>
           <table style={{ fontSize: '11pt', lineHeight: 1.22 }}>
+            <AnswerTableColGroup />
             <thead>
               <tr>
-                <th colSpan={4} style={{ textAlign: 'center', fontWeight: 700, padding: '4px 8px' }}>
+                <th colSpan={4} style={{ textAlign: 'center', fontWeight: 700, padding: '4px 7px' }}>
                   {g3.tableTitle}
                 </th>
               </tr>
@@ -346,14 +364,15 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
           </table>
         </div>
 
-        <div className="doc-keep-together" style={{ marginBottom: '9px' }}>
+        <div className="doc-keep-together" style={{ marginBottom: '8px' }}>
           <div style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '2px', paddingLeft: '6mm' }}>
             Bảng số 4
           </div>
           <table style={{ fontSize: '11pt', lineHeight: 1.22 }}>
+            <AnswerTableColGroup />
             <thead>
               <tr>
-                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 8px' }}>
+                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 7px' }}>
                   {g4.tableTitle}
                 </th>
               </tr>
@@ -366,14 +385,15 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
           </table>
         </div>
 
-        <div className="doc-keep-together" style={{ marginBottom: '12px' }}>
+        <div className="doc-keep-together" style={{ marginBottom: '10px' }}>
           <div style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '2px', paddingLeft: '6mm' }}>
             Bảng số 5
           </div>
           <table style={{ fontSize: '11pt', lineHeight: 1.22 }}>
+            <AnswerTableColGroup />
             <thead>
               <tr>
-                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 8px' }}>
+                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 7px' }}>
                   {g5.tableTitle}
                 </th>
               </tr>
@@ -534,13 +554,12 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
           <div>CỦA CẤP ỦY {branchDisplayUpper}</div>
         </div>
 
-        <div style={{ fontSize: '12.5pt', lineHeight: 1.68, textAlign: 'justify' }}>
-          <p style={{ textIndent: '10mm', marginBottom: '12px' }}>
+        <div style={{ fontSize: '12.5pt', lineHeight: 1.62, textAlign: 'justify' }}>
+          <p style={{ textIndent: '10mm', marginBottom: '11px' }}>
             <strong>1. Tham gia nghiên cứu, học tập, quán triệt (tối đa 50 điểm):</strong> Đồng chí{' '}
-            <strong>{s?.fullName || '........................................'}</strong> đã tham gia
+            {s?.fullName ? <strong>{s.fullName}</strong> : <InlineDots width="42mm" />} đã tham gia
             nghiên cứu, học tập, quán triệt các văn bản đợt{' '}
-            {s?.studyRemark || settings.studyBatchLabel || '...................................'};
-            điểm:{' '}
+            {s?.studyRemark || settings.studyBatchLabel || <InlineDots width="36mm" />}; điểm:{' '}
             <strong>{s?.isGraded ? `${s.scoreStudy}` : '......'}/50 điểm</strong>{' '}
             <i>
               (vắng có lý do chính đáng nhưng hoàn thành học bù và được xác nhận thì tính như tham
@@ -565,27 +584,30 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
                 : 'chưa sát'
               : 'sát (hoặc chưa sát)'}{' '}
             thực tiễn{' '}
-            {s?.reflectionRemark ||
-              '............................................................................'}
+            {s?.reflectionRemark ? <span>{s.reflectionRemark}</span> : <InlineDots width="46mm" />}
             ;
           </div>
-          <div style={{ paddingLeft: '14mm', marginBottom: '12px' }}>
+          <div style={{ paddingLeft: '14mm', marginBottom: '11px' }}>
             - Điểm nhận thức:{' '}
             <strong>{s?.isGraded ? `${s.scoreAwareness}` : '......'}/40 điểm</strong>{' '}
             <i>(bằng điểm trắc nghiệm cộng điểm liên hệ, vận dụng).</i>
           </div>
 
-          <p style={{ textIndent: '10mm', marginBottom: '12px' }}>
+          <p style={{ textIndent: '10mm', marginBottom: '11px' }}>
             <strong>3. Tham gia tuyên truyền các văn bản của Đảng (tối đa 10 điểm):</strong> Đồng
             chí <CheckBox checked={Boolean(s?.isGraded && s.hasPropaganda)} /> có{' '}
             <CheckBox checked={Boolean(s?.isGraded && !s.hasPropaganda)} /> chưa tham gia tuyên
             truyền nội dung đã học cho Nhân dân; minh chứng:{' '}
-            {s?.propagandaEvidence || '............................................'}; điểm:{' '}
-            <strong>{s?.isGraded ? `${s.scorePropaganda}` : '......'}/10 điểm</strong>{' '}
+            {s?.propagandaEvidence ? (
+              <span>{s.propagandaEvidence}</span>
+            ) : (
+              <InlineDots width="38mm" />
+            )}
+            ; điểm: <strong>{s?.isGraded ? `${s.scorePropaganda}` : '......'}/10 điểm</strong>{' '}
             <i>(chưa tham gia thì 0 điểm).</i>
           </p>
 
-          <p style={{ textIndent: '10mm', marginBottom: '12px' }}>
+          <p style={{ textIndent: '10mm', marginBottom: '11px' }}>
             <strong>4. Tổng điểm:</strong>{' '}
             <strong>{s?.isGraded ? `${s.totalScore}` : '......'}/100 điểm.</strong> Xếp loại căn cứ
             đồng thời vào tổng điểm và minh chứng của từng tiêu chí:{' '}
@@ -597,9 +619,9 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
             yêu cầu <i>(dưới 70 điểm)</i>.
           </p>
 
-          <p style={{ textIndent: '10mm', marginBottom: '26px' }}>
+          <p style={{ textIndent: '10mm', marginBottom: '22px' }}>
             <strong>5. Xác nhận:</strong> Đồng chí{' '}
-            <strong>{s?.fullName || '........................................'}</strong>{' '}
+            {s?.fullName ? <strong>{s.fullName}</strong> : <InlineDots width="44mm" />}{' '}
             {s?.isConfirmed && isFullyStudied(s)
               ? 'đã hoàn thành'
               : s?.isGraded
