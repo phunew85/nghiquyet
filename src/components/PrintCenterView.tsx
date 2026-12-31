@@ -3,10 +3,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { aggregateReportData } from '../lib/stats';
 import { EvaluationSubmission, parseBranchList, ReportSettings } from '../types';
 import { EvaluationFormPrint } from './print/EvaluationFormPrint';
+import { MemberSummaryPrint, RosterSortMode } from './print/MemberSummaryPrint';
 import { QuestionBankPrint } from './print/QuestionBankPrint';
 import { ReportAndAppendixPrint } from './print/ReportAndAppendixPrint';
 
-export type PrintDocType = 'evaluation' | 'report' | 'questions';
+export type PrintDocType = 'evaluation' | 'report' | 'roster' | 'questions';
 
 interface PrintCenterViewProps {
   submissions: EvaluationSubmission[];
@@ -26,6 +27,7 @@ export function PrintCenterView({
     initialSubmissionId || '__blank__'
   );
   const [branchFilter, setBranchFilter] = useState<string>('__all__');
+  const [sortMode, setSortMode] = useState<RosterSortMode>('name');
   const [showAnswers, setShowAnswers] = useState(false);
 
   useEffect(() => {
@@ -103,6 +105,17 @@ export function PrintCenterView({
             </button>
             <button
               type="button"
+              onClick={() => setDocType('roster')}
+              className={`px-3.5 py-2 text-xs font-medium rounded-md cursor-pointer transition-colors whitespace-nowrap ${
+                docType === 'roster'
+                  ? 'bg-[#8F1519] text-white'
+                  : 'bg-[#F5F2ED] text-[#44403C] hover:bg-[#EAE5DC]'
+              }`}
+            >
+              Danh sách xếp loại (A4)
+            </button>
+            <button
+              type="button"
               onClick={() => setDocType('questions')}
               className={`px-3.5 py-2 text-xs font-medium rounded-md cursor-pointer transition-colors whitespace-nowrap ${
                 docType === 'questions'
@@ -130,7 +143,7 @@ export function PrintCenterView({
               </select>
             )}
 
-            {docType === 'report' && branchOptions.length > 1 && (
+            {(docType === 'report' || docType === 'roster') && branchOptions.length > 1 && (
               <select
                 value={branchFilter}
                 onChange={(e) => setBranchFilter(e.target.value)}
@@ -142,6 +155,18 @@ export function PrintCenterView({
                     Riêng {b}
                   </option>
                 ))}
+              </select>
+            )}
+
+            {docType === 'roster' && (
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as RosterSortMode)}
+                className="px-3 py-2 text-xs border border-[#D6D0C6] rounded-md bg-white text-[#1C1917]"
+              >
+                <option value="name">Sắp xếp: Tên (A → Z)</option>
+                <option value="score_desc">Sắp xếp: Tổng điểm (cao → thấp)</option>
+                <option value="classification">Sắp xếp: Xếp loại (Tốt → CĐ)</option>
               </select>
             )}
 
@@ -182,6 +207,15 @@ export function PrintCenterView({
           )}
           {docType === 'report' && (
             <ReportAndAppendixPrint report={reportData} settings={reportSettingsForPrint} />
+          )}
+          {docType === 'roster' && (
+            <MemberSummaryPrint
+              submissions={filteredSubs}
+              report={reportData}
+              settings={reportSettingsForPrint}
+              showBranchColumnNote={branchFilter === '__all__' && branchOptions.length > 1}
+              sortMode={sortMode}
+            />
           )}
           {docType === 'questions' && <QuestionBankPrint showAnswers={showAnswers} />}
         </div>

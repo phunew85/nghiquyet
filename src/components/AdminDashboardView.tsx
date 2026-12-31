@@ -54,6 +54,7 @@ interface AdminDashboardViewProps {
   onSaveSettings: (settings: ReportSettings) => Promise<void>;
   onPrintSubmission: (submissionId: string) => void;
   onGoPrintReport: () => void;
+  onGoPrintRoster: () => void;
 }
 
 export function AdminDashboardView({
@@ -66,6 +67,7 @@ export function AdminDashboardView({
   onSaveSettings,
   onPrintSubmission,
   onGoPrintReport,
+  onGoPrintRoster,
 }: AdminDashboardViewProps) {
   const [tab, setTab] = useState<AdminTab>('list');
   const [searchText, setSearchText] = useState('');
@@ -208,8 +210,16 @@ export function AdminDashboardView({
           </button>
           <button
             type="button"
+            onClick={onGoPrintRoster}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#8F1519] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] rounded-md cursor-pointer whitespace-nowrap"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>In DS xếp loại</span>
+          </button>
+          <button
+            type="button"
             onClick={onGoPrintReport}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer whitespace-nowrap"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>In Báo cáo & Phụ lục</span>

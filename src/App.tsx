@@ -300,6 +300,10 @@ function MainApp() {
               setPrintDocType('report');
               setActiveView('print');
             }}
+            onGoPrintRoster={() => {
+              setPrintDocType('roster');
+              setActiveView('print');
+            }}
           />
         )}
 
