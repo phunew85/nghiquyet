@@ -316,29 +316,30 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
     <td style={{ textAlign: 'center', fontVariantNumeric: 'tabular-nums', ...cellStyle }}>{n}</td>
   );
 
-  const renderAppendixTable = (groupId: number, compact: boolean) => {
+  const renderAppendixTable = (groupId: number, compact: boolean, isLastOnPage = false) => {
     const group = QUESTION_GROUPS.find((g) => g.id === groupId)!;
     const rows = report.questionStats.filter((q) => q.groupId === groupId);
-    const cellPad = compact ? '2.2px 4px' : '3.8px 5px';
-    const rowH = compact ? '5.6mm' : '7.4mm';
+    const cellPad = compact ? '2.5px 4px' : '4px 5px';
+    const rowH = compact ? '6.9mm' : '7.8mm';
+    const gapBottom = isLastOnPage ? '0px' : compact ? '15px' : '22px';
     return (
       <div
         key={groupId}
         className="doc-keep-together"
-        style={{ marginBottom: compact ? '12px' : '18px' }}
+        style={{ marginBottom: gapBottom }}
       >
         <div
           style={{
             fontWeight: 700,
             fontSize: compact ? '11.5pt' : '12pt',
-            marginBottom: compact ? '3px' : '5px',
+            marginBottom: compact ? '4px' : '6px',
             textIndent: '6mm',
-            lineHeight: 1.28,
+            lineHeight: 1.3,
           }}
         >
           {group.appendixTitle}
         </div>
-        <table style={{ fontSize: compact ? '10.5pt' : '11.2pt', lineHeight: 1.2 }}>
+        <table style={{ fontSize: compact ? '11pt' : '11.5pt', lineHeight: 1.2 }}>
           <colgroup>
             <col style={{ width: '15%' }} />
             <col style={{ width: '14%' }} />
@@ -349,12 +350,12 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
           </colgroup>
           <thead>
             <tr>
-              <th style={{ padding: compact ? '3px 4px' : '4.5px 4px' }}>Câu hỏi</th>
-              <th style={{ padding: compact ? '3px 4px' : '4.5px 4px' }}>Chọn A</th>
-              <th style={{ padding: compact ? '3px 4px' : '4.5px 4px' }}>Chọn B</th>
-              <th style={{ padding: compact ? '3px 4px' : '4.5px 4px' }}>Chọn C</th>
-              <th style={{ padding: compact ? '3px 4px' : '4.5px 4px' }}>Tổng số trả lời</th>
-              <th style={{ padding: compact ? '3px 4px' : '4.5px 4px' }}>Số trả lời đúng</th>
+              <th style={{ padding: compact ? '3.5px 4px' : '4.5px 4px' }}>Câu hỏi</th>
+              <th style={{ padding: compact ? '3.5px 4px' : '4.5px 4px' }}>Chọn A</th>
+              <th style={{ padding: compact ? '3.5px 4px' : '4.5px 4px' }}>Chọn B</th>
+              <th style={{ padding: compact ? '3.5px 4px' : '4.5px 4px' }}>Chọn C</th>
+              <th style={{ padding: compact ? '3.5px 4px' : '4.5px 4px' }}>Tổng số trả lời</th>
+              <th style={{ padding: compact ? '3.5px 4px' : '4.5px 4px' }}>Số trả lời đúng</th>
             </tr>
           </thead>
           <tbody>
@@ -1084,7 +1085,7 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
 
       {/* =================== PHỤ LỤC (BẢNG 1, 2, 3) =================== */}
       <SheetFrame page={appendixPage1} total={totalPages} label="Phụ lục thống kê · Nhóm 1, 2, 3">
-        <div style={{ textAlign: 'center', marginBottom: '10px' }}>
+        <div style={{ textAlign: 'center', marginBottom: '14px' }}>
           <div style={{ fontWeight: 700, fontSize: '13.5pt', lineHeight: 1.25 }}>PHỤ LỤC</div>
           <div style={{ fontWeight: 700, fontSize: '12.5pt', lineHeight: 1.28 }}>
             THỐNG KÊ CHI TIẾT KẾT QUẢ TRẢ LỜI CÂU HỎI TRẮC NGHIỆM
@@ -1101,9 +1102,9 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
           style={{
             textIndent: '10mm',
             textAlign: 'justify',
-            fontSize: '11.5pt',
-            lineHeight: 1.35,
-            marginBottom: '10px',
+            fontSize: '12pt',
+            lineHeight: 1.42,
+            marginBottom: '14px',
           }}
         >
           Ghi số lượng người lựa chọn từng phương án; tổng số trả lời đúng căn cứ đáp án do Ban
@@ -1112,7 +1113,7 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
 
         {renderAppendixTable(1, true)}
         {renderAppendixTable(2, true)}
-        {renderAppendixTable(3, true)}
+        {renderAppendixTable(3, true, true)}
       </SheetFrame>
 
       {/* =================== PHỤ LỤC (BẢNG 4, 5) =================== */}
@@ -1122,21 +1123,21 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
             fontStyle: 'italic',
             fontSize: '10.5pt',
             textAlign: 'right',
-            marginBottom: '10px',
+            marginBottom: '14px',
           }}
         >
           (Tiếp theo Phụ lục thống kê chi tiết kết quả trả lời câu hỏi trắc nghiệm)
         </div>
         {renderAppendixTable(4, false)}
-        {renderAppendixTable(5, false)}
+        {renderAppendixTable(5, false, true)}
         <p
           style={{
-            marginTop: '14px',
+            marginTop: '16px',
             textAlign: 'justify',
             textIndent: '10mm',
             fontStyle: 'italic',
-            fontSize: '11pt',
-            lineHeight: 1.4,
+            fontSize: '11.5pt',
+            lineHeight: 1.42,
           }}
         >
           Tổng số lượt trả lời trắc nghiệm toàn đợt: <strong>{report.totalQuizResponses}</strong>{' '}
