@@ -38,6 +38,7 @@ import {
 } from '../lib/stats';
 import { exportEvaluationFormDocx } from '../lib/wordExport';
 import {
+  Contest,
   EvaluationSubmission,
   parseBranchList,
   ReflectionQuality,
@@ -45,12 +46,19 @@ import {
 } from '../types';
 
 import { Analytics3DView } from './Analytics3DView';
+import { ContestManagerPanel } from './ContestManagerPanel';
 
-type AdminTab = 'list' | 'analytics' | 'stats' | 'settings' | 'security';
+type AdminTab = 'list' | 'contests' | 'analytics' | 'stats' | 'settings' | 'security';
 
 interface AdminDashboardViewProps {
   submissions: EvaluationSubmission[];
   settings: ReportSettings;
+  contests: Contest[];
+  activeContestId: string;
+  onSaveContest: (contest: Omit<Contest, 'createdAt' | 'updatedAt'>, isExisting: boolean) => Promise<void>;
+  onDeleteContest: (contestId: string) => Promise<void>;
+  onSetActiveContest: (contestId: string) => Promise<void>;
+  onToggleContestOpen: (contest: Contest) => Promise<void>;
   onSaveGrade: (submissionId: string, grade: GradeUpdateInput) => Promise<void>;
   onReturnSubmission: (
     submissionId: string,
@@ -68,6 +76,12 @@ interface AdminDashboardViewProps {
 export function AdminDashboardView({
   submissions,
   settings,
+  contests,
+  activeContestId,
+  onSaveContest,
+  onDeleteContest,
+  onSetActiveContest,
+  onToggleContestOpen,
   onSaveGrade,
   onReturnSubmission,
   onCreatePaper,
@@ -80,6 +94,7 @@ export function AdminDashboardView({
   const [tab, setTab] = useState<AdminTab>('list');
   const [searchText, setSearchText] = useState('');
   const [branchFilter, setBranchFilter] = useState<string>('__all__');
+  const [contestFilter, setContestFilter] = useState<string>('__all__');
   const [filterMode, setFilterMode] = useState<
     'all' | 'pending' | 'returned' | 'confirmed' | 'paper'
   >('all');
@@ -113,11 +128,16 @@ export function AdminDashboardView({
   }, [settings, submissions]);
 
   const branchScopedSubmissions = useMemo(() => {
-    if (branchFilter === '__all__') return submissions;
-    return submissions.filter(
-      (s) => (s.partyCell || '').trim().toLowerCase() === branchFilter.toLowerCase()
-    );
-  }, [submissions, branchFilter]);
+    return submissions.filter((s) => {
+      const okBranch =
+        branchFilter === '__all__' ||
+        (s.partyCell || '').trim().toLowerCase() === branchFilter.toLowerCase();
+      const okContest =
+        contestFilter === '__all__' ||
+        (s.contestId || 'default_party_36') === contestFilter;
+      return okBranch && okContest;
+    });
+  }, [submissions, branchFilter, contestFilter]);
 
   const scopedReport = useMemo(
     () => aggregateReportData(branchScopedSubmissions, settings),
@@ -461,6 +481,7 @@ export function AdminDashboardView({
         {(
           [
             { id: 'list', label: 'Danh sách & Chấm điểm' },
+            { id: 'contests', label: `Cuộc thi & Đề thi (${contests.length})` },
             { id: 'analytics', label: 'Biểu đồ 3D / 4D', icon: true },
             { id: 'stats', label: 'Bảng thống kê 36 câu' },
             { id: 'settings', label: 'Cấu hình đợt thi & Đơn vị' },
@@ -485,6 +506,36 @@ export function AdminDashboardView({
           </button>
         ))}
       </div>
+
+      {contests.length > 1 && (
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-[#57534E]">Lọc theo cuộc thi:</span>
+          <select
+            value={contestFilter}
+            onChange={(e) => setContestFilter(e.target.value)}
+            className="px-3 py-1.5 border border-[#D6D0C6] rounded-lg bg-white text-[#1C1917]"
+          >
+            <option value="__all__">Tất cả cuộc thi ({submissions.length})</option>
+            {contests.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {/* TAB: MULTI-CONTEST MANAGER */}
+      {tab === 'contests' && (
+        <ContestManagerPanel
+          contests={contests}
+          activeContestId={activeContestId}
+          onSaveContest={onSaveContest}
+          onDeleteContest={onDeleteContest}
+          onSetActiveContest={onSetActiveContest}
+          onToggleContestOpen={onToggleContestOpen}
+        />
+      )}
 
       {/* TAB: INTERACTIVE 3D / 4D ANALYTICS */}
       {tab === 'analytics' && (

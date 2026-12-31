@@ -4,7 +4,7 @@ import partyBannerBg from '../assets/images/party_banner_bg_1798714716871.jpg';
 import { formatBranchTitle, ReportSettings } from '../types';
 import { PartyFlag } from './PartyEmblem';
 
-export type AppView = 'exam' | 'mine' | 'admin' | 'print';
+export type AppView = 'home' | 'exam' | 'mine' | 'admin' | 'print';
 
 interface TopBarProps {
   activeView: AppView;
@@ -28,9 +28,10 @@ export function TopBar({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navItems: { id: AppView; label: string; locked?: boolean }[] = [
+    { id: 'home', label: 'Trang chủ' },
     { id: 'exam', label: 'Làm bài thi' },
-    { id: 'mine', label: 'Phiếu của tôi' },
-    { id: 'admin', label: 'Thống kê & Chấm điểm', locked: !isAdminUnlocked },
+    { id: 'mine', label: 'Kết quả & In phiếu' },
+    { id: 'admin', label: 'Quản trị', locked: !isAdminUnlocked },
     { id: 'print', label: 'In biểu mẫu', locked: !isAdminUnlocked },
   ];
 
@@ -152,7 +153,7 @@ export function TopBar({
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-6">
           <button
             type="button"
-            onClick={() => handleSelect('exam')}
+            onClick={() => handleSelect('home')}
             className="font-serif text-[15px] font-bold tracking-[0.01em] text-[#8F1519] whitespace-nowrap shrink-0 cursor-pointer max-w-[210px] truncate uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8F1519]"
           >
             {shortBranch}

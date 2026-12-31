@@ -14,11 +14,16 @@ import {
 import { gradeAnswers, QUESTIONS } from '../data/questions';
 import {
   Classification,
+  Contest,
+  ContestSection,
+  DEFAULT_CONTEST_ID,
   DEFAULT_REPORT_SETTINGS,
   EvaluationSubmission,
+  FormTemplateType,
   ReflectionQuality,
   ReportSettings,
 } from '../types';
+import { countContestQuestions, gradeCustomContestAnswers, safeParseSections } from './contests';
 import { db } from './firebase';
 import { handleFirestoreError, OperationType } from './firestoreErrors';
 
@@ -119,6 +124,13 @@ export interface OnlineSubmissionInput {
   propSelf: boolean;
   propMethod: string;
   propTimePlaceAudience: string;
+  // Multi-contest optional metadata
+  contestId?: string;
+  contestTitle?: string;
+  formTemplate?: FormTemplateType;
+  startedAtMs?: number;
+  customAnswers?: Record<string, string>;
+  contestSections?: ContestSection[];
 }
 
 export async function savePublicSubmission(
@@ -129,10 +141,36 @@ export async function savePublicSubmission(
 ): Promise<string> {
   const targetId = isExisting && submissionId ? submissionId : generateSubmissionId('sub');
   const path = `submissions/${targetId}`;
-  const cleanedAnswers = cleanAnswersMap(input.answers);
-  const graded = gradeAnswers(cleanedAnswers);
+  const isCustom =
+    input.formTemplate === 'standard_exam' || input.formTemplate === 'survey_assessment';
 
-  const sharedFields = {
+  const cleanedAnswers = cleanAnswersMap(input.answers || {});
+  let correctCount = 0;
+  let answeredCount = 0;
+  let autoScore = 0;
+  let maxAutoScore = 0;
+  let cleanCustomAnswers: Record<string, string> = {};
+
+  if (isCustom && input.contestSections && input.contestSections.length > 0) {
+    const rawCustom = input.customAnswers || {};
+    const keys = Object.keys(rawCustom).slice(0, 150);
+    for (const k of keys) {
+      cleanCustomAnswers[k] = String(rawCustom[k] ?? '').slice(0, 4000);
+    }
+    const gradedCustom = gradeCustomContestAnswers(input.contestSections, cleanCustomAnswers);
+    correctCount = gradedCustom.correctCount;
+    answeredCount = gradedCustom.answeredCount;
+    autoScore = gradedCustom.autoScore;
+    maxAutoScore = gradedCustom.maxAutoScore;
+  } else {
+    const graded = gradeAnswers(cleanedAnswers);
+    correctCount = graded.totalCorrect;
+    answeredCount = graded.totalAnswered;
+    autoScore = graded.totalCorrect;
+    maxAutoScore = QUESTIONS.length;
+  }
+
+  const sharedFields: Record<string, unknown> = {
     fullName: clampStr(input.fullName, 120),
     positionUnit: clampStr(input.positionUnit, 200),
     partyCell: clampStr(input.partyCell || 'Chi bộ 1', 120),
@@ -146,13 +184,21 @@ export async function savePublicSubmission(
     studyMakeupTime: clampStr(input.studyMakeupTime, 100),
     studyMakeupLocation: clampStr(input.studyMakeupLocation, 200),
     answers: cleanedAnswers,
-    correctCount: graded.totalCorrect,
-    answeredCount: graded.totalAnswered,
+    correctCount: clampNum(correctCount, 0, 150),
+    answeredCount: clampNum(answeredCount, 0, 150),
     practiceReflection: (input.practiceReflection ?? '').trim().slice(0, 8000),
     propWithOrg: Boolean(input.propWithOrg),
     propSelf: Boolean(input.propSelf),
     propMethod: (input.propMethod ?? '').trim().slice(0, 1000),
     propTimePlaceAudience: (input.propTimePlaceAudience ?? '').trim().slice(0, 1000),
+    contestId: clampStr(input.contestId || DEFAULT_CONTEST_ID, 128),
+    contestTitle: clampStr(input.contestTitle || '', 240),
+    formTemplate: input.formTemplate || 'party_awareness_36',
+    startedAtMs: clampNum(input.startedAtMs || 0, 0, 4102444800000),
+    submittedAtMs: Date.now(),
+    customAnswers: cleanCustomAnswers,
+    autoScore: clampNum(autoScore, 0, 1000),
+    maxAutoScore: clampNum(maxAutoScore, 0, 1000),
     updatedAt: serverTimestamp(),
   };
 
@@ -382,9 +428,129 @@ export async function saveReportSettings(settings: ReportSettings): Promise<void
         5,
         240
       ),
+      activeContestId: clampStr(settings.activeContestId || DEFAULT_CONTEST_ID, 128),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function searchSubmissionsPublic(keyword: string): Promise<EvaluationSubmission[]> {
+  const trimmed = keyword.trim();
+  if (!trimmed) return [];
+  // First try direct document lookup by submission ID
+  if (/^[a-zA-Z0-9_-]{8,128}$/.test(trimmed)) {
+    const direct = await fetchSubmissionById(trimmed).catch(() => null);
+    if (direct) return [direct];
+  }
+  const needle = trimmed.toLowerCase();
+  const all = await fetchAllSubmissionsAdmin().catch(() => [] as EvaluationSubmission[]);
+  return all
+    .filter(
+      (s) =>
+        s.fullName.toLowerCase().includes(needle) ||
+        s.id.toLowerCase() === needle ||
+        (s.partyCell || '').toLowerCase().includes(needle)
+    )
+    .slice(0, 20);
+}
+
+export async function fetchAllContests(): Promise<Contest[]> {
+  const path = 'contests';
+  try {
+    const activeQ = query(collection(db, path), where('isArchived', '==', false), limit(100));
+    const archivedQ = query(collection(db, path), where('isArchived', '==', true), limit(100));
+    const [activeSnap, archivedSnap] = await Promise.all([getDocs(activeQ), getDocs(archivedQ)]);
+    const map = new Map<string, Contest>();
+    for (const d of [...activeSnap.docs, ...archivedSnap.docs]) {
+      const data = d.data() as Record<string, unknown>;
+      const sections = safeParseSections(String(data.sectionsJson || '[]'));
+      map.set(d.id, {
+        id: d.id,
+        code: String(data.code || ''),
+        title: String(data.title || 'Cuộc thi'),
+        subtitle: String(data.subtitle || ''),
+        launchSummary: String(data.launchSummary || ''),
+        rulesText: String(data.rulesText || ''),
+        documentRefs: String(data.documentRefs || ''),
+        startDateLabel: String(data.startDateLabel || ''),
+        endDateLabel: String(data.endDateLabel || ''),
+        formTemplate: (data.formTemplate as FormTemplateType) || 'standard_exam',
+        durationMinutes: Number(data.durationMinutes) || 60,
+        isOpen: Boolean(data.isOpen),
+        isArchived: Boolean(data.isArchived),
+        lockMessage: String(data.lockMessage || ''),
+        maxScore: Number(data.maxScore) || 100,
+        passScore: Number(data.passScore) || 50,
+        goodScore: Number(data.goodScore) || 80,
+        totalQuestions: Number(data.totalQuestions) || countContestQuestions(sections),
+        sections,
+        createdAt: (data.createdAt as Contest['createdAt']) ?? null,
+        updatedAt: (data.updatedAt as Contest['updatedAt']) ?? null,
+      });
+    }
+    return Array.from(map.values());
+  } catch (error) {
+    console.warn('Could not load contests:', error);
+    return [];
+  }
+}
+
+export async function saveContest(
+  contest: Omit<Contest, 'createdAt' | 'updatedAt'>,
+  isExisting: boolean
+): Promise<string> {
+  const id = contest.id && /^[a-zA-Z0-9_-]+$/.test(contest.id)
+    ? contest.id
+    : generateSubmissionId('ct');
+  const path = `contests/${id}`;
+  const sectionsJson = JSON.stringify(contest.sections || []).slice(0, 199000);
+  const totalQuestions = countContestQuestions(contest.sections || []);
+
+  const payload = {
+    code: clampStr(contest.code, 64),
+    title: clampStr(contest.title || 'Cuộc thi mới', 240),
+    subtitle: clampStr(contest.subtitle, 360),
+    launchSummary: (contest.launchSummary ?? '').trim().slice(0, 4000),
+    rulesText: (contest.rulesText ?? '').trim().slice(0, 4000),
+    documentRefs: (contest.documentRefs ?? '').trim().slice(0, 2000),
+    startDateLabel: clampStr(contest.startDateLabel, 120),
+    endDateLabel: clampStr(contest.endDateLabel, 120),
+    formTemplate: contest.formTemplate || 'standard_exam',
+    durationMinutes: clampNum(contest.durationMinutes || 60, 5, 360),
+    isOpen: Boolean(contest.isOpen),
+    isArchived: Boolean(contest.isArchived),
+    lockMessage: clampStr(contest.lockMessage, 600),
+    maxScore: clampNum(contest.maxScore || 100, 1, 1000),
+    passScore: clampNum(contest.passScore ?? 50, 0, 1000),
+    goodScore: clampNum(contest.goodScore ?? 80, 0, 1000),
+    totalQuestions: clampNum(totalQuestions, 0, 200),
+    sectionsJson,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (isExisting) {
+      await updateDoc(doc(db, 'contests', id), payload);
+    } else {
+      await setDoc(doc(db, 'contests', id), {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteContest(contestId: string): Promise<void> {
+  if (!contestId || contestId === DEFAULT_CONTEST_ID) return;
+  const path = `contests/${contestId}`;
+  try {
+    await deleteDoc(doc(db, 'contests', contestId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

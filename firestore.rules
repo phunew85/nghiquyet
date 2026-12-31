@@ -119,6 +119,14 @@ service cloud.firestore {
         'returnedAt',
         'resubmittedAt',
         'returnCount',
+        'contestId',
+        'contestTitle',
+        'formTemplate',
+        'startedAtMs',
+        'submittedAtMs',
+        'customAnswers',
+        'autoScore',
+        'maxAutoScore',
         'createdAt',
         'updatedAt'
       ]) &&
@@ -138,8 +146,8 @@ service cloud.firestore {
       isOptString(data, 'studyMakeupLocation', 200) &&
       isOptBool(data, 'isExempt') &&
       data.answers is map && data.answers.size() <= 36 &&
-      isNumberInRange(data.correctCount, 0, 36) &&
-      isNumberInRange(data.answeredCount, 0, 36) &&
+      isNumberInRange(data.correctCount, 0, 150) &&
+      isNumberInRange(data.answeredCount, 0, 150) &&
       data.practiceReflection is string && data.practiceReflection.size() <= 8000 &&
       data.propWithOrg is bool &&
       data.propSelf is bool &&
@@ -150,15 +158,15 @@ service cloud.firestore {
       isOptBool(data, 'studyFullyCompleted') &&
       isOptString(data, 'studyRemark', 400) &&
       isNumberInRange(data.scoreStudy, 0, 50) &&
-      isOptNumberInRange(data, 'scoreQuiz', 0, 40) &&
-      isOptNumberInRange(data, 'scoreReflection', 0, 40) &&
-      isNumberInRange(data.scoreAwareness, 0, 40) &&
+      isOptNumberInRange(data, 'scoreQuiz', 0, 100) &&
+      isOptNumberInRange(data, 'scoreReflection', 0, 100) &&
+      isNumberInRange(data.scoreAwareness, 0, 100) &&
       (!('reflectionQuality' in data) || data.reflectionQuality in ['', 'relevant', 'not_relevant']) &&
       isOptString(data, 'reflectionRemark', 500) &&
       isOptBool(data, 'hasPropaganda') &&
       isOptString(data, 'propagandaEvidence', 500) &&
-      isNumberInRange(data.scorePropaganda, 0, 10) &&
-      isNumberInRange(data.totalScore, 0, 100) &&
+      isNumberInRange(data.scorePropaganda, 0, 100) &&
+      isNumberInRange(data.totalScore, 0, 1000) &&
       data.classification in ['', 'tot', 'dat', 'chua_dat'] &&
       data.isConfirmed is bool &&
       isOptString(data, 'confirmDay', 10) &&
@@ -168,6 +176,71 @@ service cloud.firestore {
       isOptTimestamp(data, 'returnedAt') &&
       isOptTimestamp(data, 'resubmittedAt') &&
       isOptNumberInRange(data, 'returnCount', 0, 50) &&
+      isOptString(data, 'contestId', 128) &&
+      isOptString(data, 'contestTitle', 240) &&
+      (!('formTemplate' in data) || data.formTemplate in ['party_awareness_36', 'standard_exam', 'survey_assessment']) &&
+      isOptNumberInRange(data, 'startedAtMs', 0, 4102444800000) &&
+      isOptNumberInRange(data, 'submittedAtMs', 0, 4102444800000) &&
+      (!('customAnswers' in data) || (data.customAnswers is map && data.customAnswers.size() <= 150)) &&
+      isOptNumberInRange(data, 'autoScore', 0, 1000) &&
+      isOptNumberInRange(data, 'maxAutoScore', 0, 1000) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidContest(data) {
+      return data.keys().hasAll([
+        'title',
+        'formTemplate',
+        'durationMinutes',
+        'isOpen',
+        'isArchived',
+        'maxScore',
+        'totalQuestions',
+        'sectionsJson',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'code',
+        'title',
+        'subtitle',
+        'launchSummary',
+        'rulesText',
+        'documentRefs',
+        'startDateLabel',
+        'endDateLabel',
+        'formTemplate',
+        'durationMinutes',
+        'isOpen',
+        'isArchived',
+        'lockMessage',
+        'maxScore',
+        'passScore',
+        'goodScore',
+        'totalQuestions',
+        'sectionsJson',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isOptString(data, 'code', 64) &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 240 &&
+      isOptString(data, 'subtitle', 360) &&
+      isOptString(data, 'launchSummary', 4000) &&
+      isOptString(data, 'rulesText', 4000) &&
+      isOptString(data, 'documentRefs', 2000) &&
+      isOptString(data, 'startDateLabel', 120) &&
+      isOptString(data, 'endDateLabel', 120) &&
+      data.formTemplate in ['party_awareness_36', 'standard_exam', 'survey_assessment'] &&
+      isNumberInRange(data.durationMinutes, 5, 360) &&
+      data.isOpen is bool &&
+      data.isArchived is bool &&
+      isOptString(data, 'lockMessage', 600) &&
+      isNumberInRange(data.maxScore, 1, 1000) &&
+      isOptNumberInRange(data, 'passScore', 0, 1000) &&
+      isOptNumberInRange(data, 'goodScore', 0, 1000) &&
+      isNumberInRange(data.totalQuestions, 0, 200) &&
+      data.sectionsJson is string && data.sectionsJson.size() <= 200000 &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -212,6 +285,7 @@ service cloud.firestore {
         'isExamOpen',
         'examLockMessage',
         'examDurationMinutes',
+        'activeContestId',
         'updatedAt'
       ]) &&
       isOptString(data, 'higherCommitteeName', 180) &&
@@ -242,6 +316,7 @@ service cloud.firestore {
       isOptBool(data, 'isExamOpen') &&
       isOptString(data, 'examLockMessage', 500) &&
       isOptNumberInRange(data, 'examDurationMinutes', 5, 240) &&
+      isOptString(data, 'activeContestId', 128) &&
       data.updatedAt is timestamp;
     }
 
@@ -261,6 +336,21 @@ service cloud.firestore {
         incoming().source == existing().source &&
         incoming().updatedAt == request.time;
       allow delete: if isValidId(submissionId);
+    }
+
+    // Multi-contest definitions & custom question banks
+    match /contests/{contestId} {
+      allow get: if isValidId(contestId);
+      allow list: if resource.data.isArchived in [true, false];
+      allow create: if isValidId(contestId) &&
+        isValidContest(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(contestId) &&
+        isValidContest(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(contestId);
     }
 
     // Shared unit/branch report configuration

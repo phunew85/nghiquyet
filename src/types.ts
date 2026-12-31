@@ -63,9 +63,79 @@ export interface EvaluationSubmission {
   resubmittedAt?: Timestamp | null;
   returnCount?: number;
 
+  // Hỗ trợ đa cuộc thi & nhiều dạng câu hỏi / biểu mẫu
+  contestId?: string;
+  contestTitle?: string;
+  formTemplate?: FormTemplateType;
+  startedAtMs?: number;
+  submittedAtMs?: number;
+  customAnswers?: Record<string, string>;
+  autoScore?: number;
+  maxAutoScore?: number;
+
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
+
+export type FormTemplateType = 'party_awareness_36' | 'standard_exam' | 'survey_assessment';
+
+export type QuestionType =
+  | 'single_choice'
+  | 'multiple_choice'
+  | 'true_false'
+  | 'short_answer'
+  | 'essay';
+
+export interface ContestOption {
+  key: string; // e.g., 'A', 'B', 'C', 'D' or 'TRUE', 'FALSE'
+  text: string;
+}
+
+export interface ContestQuestion {
+  id: string;
+  number: number;
+  type: QuestionType;
+  prompt: string;
+  subPart?: string;
+  options: ContestOption[];
+  /** For single_choice/true_false: 'A' | 'TRUE'; for multiple_choice: 'A,C'; for short_answer: expected text; for essay: '' */
+  correctAnswer: string;
+  points: number;
+  required?: boolean;
+}
+
+export interface ContestSection {
+  id: string;
+  title: string;
+  description?: string;
+  questions: ContestQuestion[];
+}
+
+export interface Contest {
+  id: string;
+  code: string;
+  title: string;
+  subtitle: string;
+  launchSummary: string;
+  rulesText: string;
+  documentRefs: string;
+  startDateLabel: string;
+  endDateLabel: string;
+  formTemplate: FormTemplateType;
+  durationMinutes: number;
+  isOpen: boolean;
+  isArchived: boolean;
+  lockMessage: string;
+  maxScore: number;
+  passScore: number;
+  goodScore: number;
+  totalQuestions: number;
+  sections: ContestSection[];
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export const DEFAULT_CONTEST_ID = 'default_party_36';
 
 export interface ReportSettings {
   // Multi-unit hierarchy configuration
@@ -109,6 +179,7 @@ export interface ReportSettings {
   isExamOpen?: boolean;
   examLockMessage?: string;
   examDurationMinutes?: number;
+  activeContestId?: string;
 
   updatedAt?: Timestamp | null;
 }
@@ -146,6 +217,7 @@ export const DEFAULT_REPORT_SETTINGS: ReportSettings = {
   examLockMessage:
     'Đợt tổ chức nghiên cứu, học tập và kiểm tra nhận thức hiện đã kết thúc theo quy định. Đề nghị các đồng chí liên hệ Cấp ủy để được hướng dẫn.',
   examDurationMinutes: 60,
+  activeContestId: DEFAULT_CONTEST_ID,
 };
 
 export function parseBranchList(settings: ReportSettings): string[] {

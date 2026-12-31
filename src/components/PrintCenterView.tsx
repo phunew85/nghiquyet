@@ -7,8 +7,9 @@ import {
   exportQuestionBankDocx,
   exportReportAndAppendixDocx,
 } from '../lib/wordExport';
-import { EvaluationSubmission, parseBranchList, ReportSettings } from '../types';
+import { Contest, EvaluationSubmission, parseBranchList, ReportSettings } from '../types';
 import { EvaluationFormPrint } from './print/EvaluationFormPrint';
+import { GenericExamFormPrint } from './print/GenericExamFormPrint';
 import { MemberSummaryPrint, RosterSortMode } from './print/MemberSummaryPrint';
 import { QuestionBankPrint } from './print/QuestionBankPrint';
 import { ReportAndAppendixPrint } from './print/ReportAndAppendixPrint';
@@ -18,6 +19,7 @@ export type PrintDocType = 'evaluation' | 'report' | 'roster' | 'questions';
 interface PrintCenterViewProps {
   submissions: EvaluationSubmission[];
   settings: ReportSettings;
+  contests?: Contest[];
   initialDocType?: PrintDocType;
   initialSubmissionId?: string | null;
 }
@@ -25,6 +27,7 @@ interface PrintCenterViewProps {
 export function PrintCenterView({
   submissions,
   settings,
+  contests = [],
   initialDocType = 'evaluation',
   initialSubmissionId = null,
 }: PrintCenterViewProps) {
@@ -247,9 +250,24 @@ export function PrintCenterView({
       {/* Actual printable A4 sheets */}
       <div className="print-only-container doc-sheet-wrapper max-w-[960px] mx-auto px-2 sm:px-4">
         <div className="doc-preview-desk">
-          {docType === 'evaluation' && (
-            <EvaluationFormPrint submission={chosenSubmission} settings={settings} />
-          )}
+          {docType === 'evaluation' && (() => {
+            const isCustom =
+              chosenSubmission?.formTemplate === 'standard_exam' ||
+              chosenSubmission?.formTemplate === 'survey_assessment';
+            const matchedContest = chosenSubmission
+              ? contests.find((c) => c.id === (chosenSubmission.contestId || 'default_party_36'))
+              : undefined;
+            if (isCustom && chosenSubmission && matchedContest) {
+              return (
+                <GenericExamFormPrint
+                  submission={chosenSubmission}
+                  contest={matchedContest}
+                  settings={settings}
+                />
+              );
+            }
+            return <EvaluationFormPrint submission={chosenSubmission} settings={settings} />;
+          })()}
           {docType === 'report' && (
             <ReportAndAppendixPrint report={reportData} settings={reportSettingsForPrint} />
           )}

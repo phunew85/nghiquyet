@@ -51,6 +51,14 @@
         "returnedAt": { "type": "string", "format": "date-time" },
         "resubmittedAt": { "type": "string", "format": "date-time" },
         "returnCount": { "type": "number" },
+        "contestId": { "type": "string", "maxLength": 128 },
+        "contestTitle": { "type": "string", "maxLength": 240 },
+        "formTemplate": { "type": "string", "enum": ["party_awareness_36", "standard_exam", "survey_assessment"] },
+        "startedAtMs": { "type": "number" },
+        "submittedAtMs": { "type": "number" },
+        "customAnswers": { "type": "object" },
+        "autoScore": { "type": "number" },
+        "maxAutoScore": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -79,6 +87,45 @@
         "totalScore",
         "classification",
         "isConfirmed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Contest": {
+      "title": "Cuộc thi / Đợt kiểm tra nhận thức",
+      "description": "Định nghĩa cuộc thi gồm nội dung triển khai, thời gian làm bài, mẫu biểu mẫu, trạng thái đóng/mở và cấu trúc phần/câu hỏi đa dạng.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 240 },
+        "subtitle": { "type": "string", "maxLength": 360 },
+        "launchSummary": { "type": "string", "maxLength": 4000 },
+        "rulesText": { "type": "string", "maxLength": 4000 },
+        "documentRefs": { "type": "string", "maxLength": 2000 },
+        "startDateLabel": { "type": "string", "maxLength": 120 },
+        "endDateLabel": { "type": "string", "maxLength": 120 },
+        "formTemplate": { "type": "string", "enum": ["party_awareness_36", "standard_exam", "survey_assessment"] },
+        "durationMinutes": { "type": "number" },
+        "isOpen": { "type": "boolean" },
+        "isArchived": { "type": "boolean" },
+        "lockMessage": { "type": "string", "maxLength": 600 },
+        "maxScore": { "type": "number" },
+        "passScore": { "type": "number" },
+        "goodScore": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "sectionsJson": { "type": "string", "maxLength": 200000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "formTemplate",
+        "durationMinutes",
+        "isOpen",
+        "isArchived",
+        "maxScore",
+        "totalQuestions",
+        "sectionsJson",
         "createdAt",
         "updatedAt"
       ]
@@ -116,6 +163,7 @@
         "isExamOpen": { "type": "boolean" },
         "examLockMessage": { "type": "string", "maxLength": 500 },
         "examDurationMinutes": { "type": "number" },
+        "activeContestId": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -135,9 +183,13 @@
       "schema": { "$ref": "#/entities/EvaluationSubmission" },
       "description": "Lưu trữ Phiếu đánh giá nhận thức trực tuyến (không yêu cầu đăng nhập) và phiếu giấy do quản trị viên nhập."
     },
+    "/contests/{contestId}": {
+      "schema": { "$ref": "#/entities/Contest" },
+      "description": "Lưu trữ danh sách nhiều cuộc thi với cấu trúc câu hỏi và mẫu biểu mẫu riêng biệt."
+    },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/ReportSettings" },
-      "description": "Lưu cấu hình đơn vị, danh sách chi bộ, văn bản căn cứ và mã băm mật khẩu quản trị tại /settings/report."
+      "description": "Lưu cấu hình đơn vị, danh sách chi bộ, văn bản căn cứ, cuộc thi hiện hành và mã băm mật khẩu quản trị tại /settings/report."
     }
   }
 }
