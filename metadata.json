@@ -1,0 +1,6 @@
+{
+  "name": "Thi Trắc Nghiệm & Báo Cáo Chi Bộ 1 - Nguyễn Khuyến",
+  "description": "Hệ thống tổ chức thi trắc nghiệm, đánh giá nhận thức, chấm điểm, tổng hợp báo cáo và in ấn biểu mẫu chuẩn cho đảng viên Chi bộ 1 thuộc Đảng bộ Trường Tiểu học và THCS Nguyễn Khuyến.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

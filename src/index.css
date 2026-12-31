@@ -1,0 +1,276 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-serif: "Times New Roman", "Noto Serif", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-roboto: "Roboto", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #faf8f5;
+    color: #1c1917;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Official A4 Document Preview & Print Styles
+ * Vietnamese Party/Administrative Standard (HD 36-HD/VPTW & ND 30/2020/ND-CP):
+ * - Paper: A4 portrait (210mm x 297mm)
+ * - Font: Times New Roman, regular upright
+ * - Margins: top 16–20mm, bottom 15–20mm, left 25–30mm (binding), right 15–20mm
+ *   -> using 16mm 15mm 15mm 25mm (usable printable box: 170mm x 266mm)
+ */
+.doc-preview-desk {
+  background-color: #e9e4dc;
+  border-radius: 10px;
+  padding: 24px 16px 32px;
+  box-shadow: inset 0 1px 3px rgba(28, 25, 23, 0.08);
+}
+
+.doc-sheet-item {
+  width: 210mm;
+  margin: 0 auto 28px auto;
+}
+
+.doc-sheet-item:last-child {
+  margin-bottom: 0;
+}
+
+.doc-sheet-label {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #57534e;
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.doc-sheet {
+  font-family: "Times New Roman", "Noto Serif", Georgia, serif;
+  font-size: 12.5pt;
+  line-height: 1.32;
+  color: #000000;
+  background-color: #ffffff;
+  width: 210mm;
+  height: 297mm;
+  padding: 16mm 15mm 15mm 25mm;
+  margin: 0 auto;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(28, 25, 23, 0.1);
+  position: relative;
+  box-sizing: border-box;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-sheet-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.doc-sheet table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+}
+
+.doc-sheet th,
+.doc-sheet td {
+  border: 1px solid #000000;
+  padding: 3px 5px;
+  vertical-align: middle;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+.doc-sheet tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.doc-header-grid {
+  display: grid;
+  grid-template-columns: 53% 47%;
+  text-align: center;
+  align-items: start;
+  column-gap: 4mm;
+  margin-bottom: 14px;
+}
+
+.doc-party-motto {
+  font-weight: 700;
+  display: inline-block;
+  border-bottom: 1px solid #000000;
+  padding-bottom: 2px;
+  white-space: nowrap;
+}
+
+.doc-title-rule {
+  width: 28mm;
+  height: 0;
+  border-top: 1px solid #000000;
+  margin: 5px auto 0 auto;
+}
+
+.doc-fill-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  width: 100%;
+}
+
+.doc-fill-label {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.doc-fill-line {
+  flex: 1;
+  min-width: 12mm;
+  border-bottom: 1px dotted #000000;
+  line-height: 1.25;
+  padding-left: 3px;
+}
+
+.doc-dotted-line {
+  border-bottom: 1px dotted #1c1917;
+  height: 7.4mm;
+  width: 100%;
+  display: block;
+}
+
+.doc-page-num {
+  text-align: center;
+  font-size: 12pt;
+  line-height: 1;
+  margin-top: -5mm;
+  margin-bottom: 5mm;
+  font-weight: 400;
+}
+
+.doc-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  border: 1.4px solid #000000;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.doc-checkbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border: 1px solid #000000;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 700;
+  vertical-align: -1px;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+
+.doc-check-item {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  column-gap: 4px;
+  align-items: start;
+  text-align: justify;
+  padding-left: 6mm;
+}
+
+.doc-check-item .doc-checkbox {
+  margin-right: 0;
+  margin-top: 3px;
+}
+
+.doc-keep-together {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 210mm !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container,
+  .doc-preview-desk,
+  .doc-sheet-wrapper {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 210mm !important;
+    background: #ffffff !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .doc-sheet-item {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 210mm !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .doc-sheet-item:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .doc-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    width: 210mm !important;
+    height: 296.4mm !important;
+    padding: 16mm 15mm 15mm 25mm !important;
+    overflow: hidden !important;
+  }
+}
+
+@media screen and (max-width: 860px) {
+  .doc-sheet-wrapper {
+    overflow-x: auto;
+    padding-bottom: 12px;
+  }
+
+  .doc-preview-desk {
+    width: fit-content;
+    min-width: 100%;
+    padding: 16px 12px 24px;
+  }
+}
+

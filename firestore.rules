@@ -1,0 +1,259 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isOptNumberInRange(data, key, minVal, maxVal) {
+      return !(key in data) || (
+        (data[key] is int || data[key] is float) &&
+        data[key] >= minVal &&
+        data[key] <= maxVal
+      );
+    }
+
+    function isNumberInRange(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isValidSubmission(data) {
+      return data.keys().hasAll([
+        'ownerId',
+        'source',
+        'fullName',
+        'positionUnit',
+        'partyCell',
+        'studyProvincialConf',
+        'studyLocalConf',
+        'studyMakeupOrOther',
+        'answers',
+        'correctCount',
+        'answeredCount',
+        'practiceReflection',
+        'propWithOrg',
+        'propSelf',
+        'propMethod',
+        'propTimePlaceAudience',
+        'status',
+        'isGraded',
+        'scoreStudy',
+        'scoreAwareness',
+        'scorePropaganda',
+        'totalScore',
+        'classification',
+        'isConfirmed',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'source',
+        'fullName',
+        'positionUnit',
+        'partyCell',
+        'email',
+        'studyProvincialConf',
+        'studyProvincialLocation',
+        'studyLocalConf',
+        'studyLocalTime',
+        'studyLocalLocation',
+        'studyMakeupOrOther',
+        'studyMakeupTime',
+        'studyMakeupLocation',
+        'isExempt',
+        'answers',
+        'correctCount',
+        'answeredCount',
+        'practiceReflection',
+        'propWithOrg',
+        'propSelf',
+        'propMethod',
+        'propTimePlaceAudience',
+        'status',
+        'isGraded',
+        'studyFullyCompleted',
+        'studyRemark',
+        'scoreStudy',
+        'scoreQuiz',
+        'scoreReflection',
+        'scoreAwareness',
+        'reflectionQuality',
+        'reflectionRemark',
+        'hasPropaganda',
+        'propagandaEvidence',
+        'scorePropaganda',
+        'totalScore',
+        'classification',
+        'isConfirmed',
+        'confirmDay',
+        'confirmMonth',
+        'confirmYear',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      data.source in ['online', 'paper'] &&
+      data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+      data.positionUnit is string && data.positionUnit.size() <= 200 &&
+      data.partyCell is string && data.partyCell.size() <= 120 &&
+      isOptString(data, 'email', 160) &&
+      data.studyProvincialConf is bool &&
+      isOptString(data, 'studyProvincialLocation', 200) &&
+      data.studyLocalConf is bool &&
+      isOptString(data, 'studyLocalTime', 100) &&
+      isOptString(data, 'studyLocalLocation', 200) &&
+      data.studyMakeupOrOther is bool &&
+      isOptString(data, 'studyMakeupTime', 100) &&
+      isOptString(data, 'studyMakeupLocation', 200) &&
+      isOptBool(data, 'isExempt') &&
+      data.answers is map && data.answers.size() <= 36 &&
+      isNumberInRange(data.correctCount, 0, 36) &&
+      isNumberInRange(data.answeredCount, 0, 36) &&
+      data.practiceReflection is string && data.practiceReflection.size() <= 8000 &&
+      data.propWithOrg is bool &&
+      data.propSelf is bool &&
+      data.propMethod is string && data.propMethod.size() <= 1000 &&
+      data.propTimePlaceAudience is string && data.propTimePlaceAudience.size() <= 1000 &&
+      data.status in ['submitted', 'confirmed'] &&
+      data.isGraded is bool &&
+      isOptBool(data, 'studyFullyCompleted') &&
+      isOptString(data, 'studyRemark', 400) &&
+      isNumberInRange(data.scoreStudy, 0, 50) &&
+      isOptNumberInRange(data, 'scoreQuiz', 0, 40) &&
+      isOptNumberInRange(data, 'scoreReflection', 0, 40) &&
+      isNumberInRange(data.scoreAwareness, 0, 40) &&
+      (!('reflectionQuality' in data) || data.reflectionQuality in ['', 'relevant', 'not_relevant']) &&
+      isOptString(data, 'reflectionRemark', 500) &&
+      isOptBool(data, 'hasPropaganda') &&
+      isOptString(data, 'propagandaEvidence', 500) &&
+      isNumberInRange(data.scorePropaganda, 0, 10) &&
+      isNumberInRange(data.totalScore, 0, 100) &&
+      data.classification in ['', 'tot', 'dat', 'chua_dat'] &&
+      data.isConfirmed is bool &&
+      isOptString(data, 'confirmDay', 10) &&
+      isOptString(data, 'confirmMonth', 10) &&
+      isOptString(data, 'confirmYear', 10) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidReportSettings(data) {
+      return data.keys().hasAll([
+        'parentCommitteeName',
+        'branchName',
+        'reportNumber',
+        'reportPlace',
+        'totalMembers',
+        'exemptMembers',
+        'quizMaxScore',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'higherCommitteeName',
+        'parentCommitteeName',
+        'branchName',
+        'branchList',
+        'provinceLocation',
+        'reportNumber',
+        'reportPlace',
+        'reportDay',
+        'reportMonth',
+        'reportYear',
+        'dispatchRef',
+        'planRef1',
+        'planRef2',
+        'studyBatchLabel',
+        'totalMembers',
+        'exemptMembers',
+        'quizMaxScore',
+        'propagandaSummary',
+        'achievements',
+        'limitations',
+        'recommendations',
+        'reportAuthorLabel',
+        'recipients',
+        'secretaryName',
+        'adminPasswordHash',
+        'updatedAt'
+      ]) &&
+      isOptString(data, 'higherCommitteeName', 180) &&
+      data.parentCommitteeName is string && data.parentCommitteeName.size() <= 180 &&
+      data.branchName is string && data.branchName.size() <= 100 &&
+      isOptString(data, 'branchList', 1000) &&
+      isOptString(data, 'provinceLocation', 120) &&
+      data.reportNumber is string && data.reportNumber.size() <= 60 &&
+      data.reportPlace is string && data.reportPlace.size() <= 60 &&
+      isOptString(data, 'reportDay', 10) &&
+      isOptString(data, 'reportMonth', 10) &&
+      isOptString(data, 'reportYear', 10) &&
+      isOptString(data, 'dispatchRef', 400) &&
+      isOptString(data, 'planRef1', 500) &&
+      isOptString(data, 'planRef2', 500) &&
+      isOptString(data, 'studyBatchLabel', 120) &&
+      isNumberInRange(data.totalMembers, 0, 5000) &&
+      isNumberInRange(data.exemptMembers, 0, 5000) &&
+      isNumberInRange(data.quizMaxScore, 0, 40) &&
+      isOptString(data, 'propagandaSummary', 2000) &&
+      isOptString(data, 'achievements', 3000) &&
+      isOptString(data, 'limitations', 3000) &&
+      isOptString(data, 'recommendations', 2000) &&
+      isOptString(data, 'reportAuthorLabel', 200) &&
+      isOptString(data, 'recipients', 400) &&
+      isOptString(data, 'secretaryName', 120) &&
+      isOptString(data, 'adminPasswordHash', 128) &&
+      data.updatedAt is timestamp;
+    }
+
+    // Public exam submissions (access to admin UI gated by app admin password)
+    match /submissions/{submissionId} {
+      allow get: if isValidId(submissionId);
+      allow list: if resource.data.source in ['online', 'paper'];
+      allow create: if isValidId(submissionId) &&
+        isValidSubmission(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().ownerId == submissionId;
+      allow update: if isValidId(submissionId) &&
+        isValidSubmission(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().source == existing().source &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(submissionId);
+    }
+
+    // Shared unit/branch report configuration
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'report';
+      allow list: if false;
+      allow create, update: if isValidId(settingId) &&
+        settingId == 'report' &&
+        isValidReportSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

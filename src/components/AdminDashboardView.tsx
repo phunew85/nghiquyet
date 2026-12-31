@@ -1,0 +1,1508 @@
+import {
+  CheckCircle2,
+  Download,
+  KeyRound,
+  Plus,
+  Printer,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  AnswerOption,
+  getQuestionsByGroup,
+  QUESTION_GROUPS,
+  QUESTIONS,
+  TOTAL_QUESTIONS,
+} from '../data/questions';
+import { hashAdminPassword } from '../lib/crypto';
+import { GradeUpdateInput, OnlineSubmissionInput } from '../lib/firestoreService';
+import {
+  aggregateReportData,
+  computeClassification,
+  downloadTextFile,
+  exportAppendixCsv,
+  exportSummaryCsv,
+  getClassificationLabel,
+  isFullyStudied,
+} from '../lib/stats';
+import {
+  EvaluationSubmission,
+  parseBranchList,
+  ReflectionQuality,
+  ReportSettings,
+} from '../types';
+
+type AdminTab = 'list' | 'stats' | 'settings' | 'security';
+
+interface AdminDashboardViewProps {
+  submissions: EvaluationSubmission[];
+  settings: ReportSettings;
+  onSaveGrade: (submissionId: string, grade: GradeUpdateInput) => Promise<void>;
+  onCreatePaper: (input: OnlineSubmissionInput & { isExempt?: boolean }) => Promise<void>;
+  onDeleteSubmission: (submissionId: string) => Promise<void>;
+  onSaveSettings: (settings: ReportSettings) => Promise<void>;
+  onPrintSubmission: (submissionId: string) => void;
+  onGoPrintReport: () => void;
+}
+
+export function AdminDashboardView({
+  submissions,
+  settings,
+  onSaveGrade,
+  onCreatePaper,
+  onDeleteSubmission,
+  onSaveSettings,
+  onPrintSubmission,
+  onGoPrintReport,
+}: AdminDashboardViewProps) {
+  const [tab, setTab] = useState<AdminTab>('list');
+  const [searchText, setSearchText] = useState('');
+  const [branchFilter, setBranchFilter] = useState<string>('__all__');
+  const [filterMode, setFilterMode] = useState<'all' | 'pending' | 'confirmed' | 'paper'>('all');
+  const [selectedSub, setSelectedSub] = useState<EvaluationSubmission | null>(null);
+  const [paperOpen, setPaperOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Settings form state
+  const [settingsDraft, setSettingsDraft] = useState<ReportSettings>(settings);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  // Change password state
+  const [newPwd, setNewPwd] = useState('');
+  const [confirmPwd, setConfirmPwd] = useState('');
+  const [pwdError, setPwdError] = useState<string | null>(null);
+  const [savingPwd, setSavingPwd] = useState(false);
+
+  const showToast = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(null), 3500);
+  };
+
+  const branchOptions = useMemo(() => {
+    const set = new Set<string>(parseBranchList(settings));
+    for (const s of submissions) {
+      if (s.partyCell?.trim()) set.add(s.partyCell.trim());
+    }
+    return Array.from(set);
+  }, [settings, submissions]);
+
+  const branchScopedSubmissions = useMemo(() => {
+    if (branchFilter === '__all__') return submissions;
+    return submissions.filter(
+      (s) => (s.partyCell || '').trim().toLowerCase() === branchFilter.toLowerCase()
+    );
+  }, [submissions, branchFilter]);
+
+  const scopedReport = useMemo(
+    () => aggregateReportData(branchScopedSubmissions, settings),
+    [branchScopedSubmissions, settings]
+  );
+
+  const filtered = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return branchScopedSubmissions
+      .filter((s) => {
+        if (filterMode === 'pending') return !s.isGraded || !s.isConfirmed;
+        if (filterMode === 'confirmed') return s.isConfirmed;
+        if (filterMode === 'paper') return s.source === 'paper';
+        return true;
+      })
+      .filter((s) => {
+        if (!q) return true;
+        return (
+          s.fullName.toLowerCase().includes(q) ||
+          (s.positionUnit || '').toLowerCase().includes(q) ||
+          (s.partyCell || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi'));
+  }, [branchScopedSubmissions, searchText, filterMode]);
+
+  const handleSaveSettingsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    try {
+      await onSaveSettings({
+        ...settingsDraft,
+        adminPasswordHash: settings.adminPasswordHash || '',
+      });
+      showToast('Đã lưu cấu hình đơn vị và báo cáo. Toàn bộ giao diện & mẫu in đã cập nhật.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdError(null);
+    if (newPwd.trim().length < 6) {
+      setPwdError('Mật khẩu mới phải có ít nhất 6 ký tự.');
+      return;
+    }
+    if (newPwd !== confirmPwd) {
+      setPwdError('Xác nhận mật khẩu không khớp.');
+      return;
+    }
+    setSavingPwd(true);
+    try {
+      const nextHash = await hashAdminPassword(newPwd.trim());
+      await onSaveSettings({ ...settings, adminPasswordHash: nextHash });
+      setNewPwd('');
+      setConfirmPwd('');
+      showToast('Đã cập nhật mật khẩu quản trị viên mới.');
+    } finally {
+      setSavingPwd(false);
+    }
+  };
+
+  return (
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#E5E0D8] pb-5">
+        <div>
+          <div className="text-xs text-[#57534E] mb-1">
+            {settings.branchName} · {settings.parentCommitteeName}
+          </div>
+          <h1 className="text-2xl font-bold text-[#1C1917]">
+            Quản trị: Chấm điểm, Thống kê & Cấu hình đơn vị
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {branchOptions.length > 1 && (
+            <select
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="px-3 py-2 text-xs border border-[#D6D0C6] rounded-md bg-white text-[#1C1917]"
+            >
+              <option value="__all__">Tất cả chi bộ ({submissions.length})</option>
+              {branchOptions.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={() => setPaperOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#1C1917] bg-white border border-[#D6D0C6] hover:bg-[#F5F2ED] rounded-md cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Nhập phiếu giấy</span>
+          </button>
+          <button
+            type="button"
+            onClick={onGoPrintReport}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>In Báo cáo & Phụ lục</span>
+          </button>
+        </div>
+      </div>
+
+      {notice && (
+        <div className="flex items-center gap-2 text-sm text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-4 py-2.5 rounded-md">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {/* 4-column summary strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
+          <div className="text-xs text-[#57534E] mb-1">Tổng số đảng viên</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-[#1C1917]">
+            {scopedReport.totalMembers}
+          </div>
+          <div className="text-xs text-[#78716C] tabular-nums mt-0.5">
+            Thuộc diện: {scopedReport.eligibleMembers} · Miễn: {scopedReport.exemptMembers}
+          </div>
+        </div>
+        <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
+          <div className="text-xs text-[#57534E] mb-1">Đã kiểm tra / nộp phiếu</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-[#1C1917]">
+            {scopedReport.evaluatedCount}
+          </div>
+          <div className="text-xs text-[#78716C] tabular-nums mt-0.5">
+            Chưa kiểm tra: {scopedReport.notEvaluatedCount}
+          </div>
+        </div>
+        <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
+          <div className="text-xs text-[#57534E] mb-1">Đã xác nhận hoàn thành</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-[#166534]">
+            {scopedReport.confirmedCount}
+          </div>
+          <div className="text-xs text-[#78716C] tabular-nums mt-0.5">
+            Tốt: {scopedReport.ratedGood} · Đạt: {scopedReport.ratedPass} · Chưa đạt:{' '}
+            {scopedReport.ratedFail}
+          </div>
+        </div>
+        <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
+          <div className="text-xs text-[#57534E] mb-1">Tỷ lệ trả lời đúng (36 câu)</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-[#8F1519]">
+            {scopedReport.overallQuizPercent.toFixed(1)}%
+          </div>
+          <div className="text-xs text-[#78716C] tabular-nums mt-0.5">
+            {scopedReport.totalQuizCorrect}/{scopedReport.totalQuizResponses} lượt trả lời
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-navigation tabs */}
+      <div className="flex items-center gap-1 p-1 bg-[#EFECE6] rounded-lg w-fit overflow-x-auto max-w-full">
+        {(
+          [
+            { id: 'list', label: 'Danh sách & Chấm điểm' },
+            { id: 'stats', label: 'Thống kê 36 câu' },
+            { id: 'settings', label: 'Cấu hình Đảng bộ, Chi bộ' },
+            { id: 'security', label: 'Đổi mật khẩu quản trị' },
+          ] as { id: AdminTab; label: string }[]
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => {
+              setTab(t.id);
+              if (t.id === 'settings') setSettingsDraft(settings);
+            }}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              tab === t.id
+                ? 'bg-white text-[#1C1917] shadow-sm'
+                : 'text-[#57534E] hover:text-[#1C1917]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: SUBMISSIONS & GRADING */}
+      {tab === 'list' && (
+        <div className="bg-white border border-[#E5E0D8] rounded-lg overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E5E0D8] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-4 h-4 text-[#78716C] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Tìm theo họ tên, chức vụ, chi bộ..."
+                className="w-full pl-9 pr-3 py-2 text-sm border border-[#D6D0C6] rounded-md focus:outline-none focus:border-[#8F1519]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { id: 'all', label: `Tất cả (${branchScopedSubmissions.length})` },
+                  { id: 'pending', label: 'Chờ chấm' },
+                  { id: 'confirmed', label: 'Đã xác nhận' },
+                  { id: 'paper', label: 'Phiếu giấy' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFilterMode(f.id)}
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded border cursor-pointer whitespace-nowrap ${
+                    filterMode === f.id
+                      ? 'bg-[#1C1917] text-white border-[#1C1917]'
+                      : 'bg-white text-[#57534E] border-[#E5E0D8] hover:bg-[#FAF8F5]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  downloadTextFile(
+                    'danh_sach_dang_vien.csv',
+                    exportSummaryCsv(branchScopedSubmissions)
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1C1917] bg-[#F5F2ED] hover:bg-[#EAE5DC] rounded border border-[#E5E0D8] cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Xuất CSV</span>
+              </button>
+            </div>
+          </div>
+
+          {filtered.length === 0 ? (
+            <div className="px-6 py-12 text-center text-sm text-[#57534E]">
+              Chưa có phiếu đánh giá nào phù hợp bộ lọc.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-[#FAF8F5] text-left text-xs text-[#57534E] border-b border-[#E5E0D8]">
+                    <th className="py-3 px-4 font-medium">Họ và tên</th>
+                    <th className="py-3 px-4 font-medium">Chi bộ / Chức vụ</th>
+                    <th className="py-3 px-3 font-medium text-right">Trắc nghiệm</th>
+                    <th className="py-3 px-3 font-medium text-right">Tổng điểm</th>
+                    <th className="py-3 px-4 font-medium">Xếp loại</th>
+                    <th className="py-3 px-4 font-medium">Trạng thái</th>
+                    <th className="py-3 px-4 font-medium text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E0D8]">
+                  {filtered.map((s) => (
+                    <tr key={s.id} className="hover:bg-[#FAF8F5]/70">
+                      <td className="py-3 px-4 font-medium text-[#1C1917]">
+                        <div>{s.fullName}</div>
+                        <div className="text-[11px] font-normal text-[#78716C]">
+                          {s.source === 'paper' ? 'Phiếu giấy' : 'Trực tuyến'}
+                          {s.isExempt ? ' · Miễn đánh giá' : ''}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-[#57534E] max-w-[230px]">
+                        <div className="text-xs font-medium text-[#1C1917]">{s.partyCell}</div>
+                        <div className="text-[11px] truncate">{s.positionUnit || '—'}</div>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums">
+                        {s.correctCount}/{TOTAL_QUESTIONS}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold">
+                        {s.isGraded ? s.totalScore : '—'}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[#1C1917]">
+                        {s.isGraded ? getClassificationLabel(s.classification) : 'Chưa chấm'}
+                      </td>
+                      <td className="py-3 px-4 text-xs">
+                        {s.isConfirmed ? (
+                          <span className="text-[#166534] font-medium">Đã xác nhận</span>
+                        ) : s.isGraded ? (
+                          <span className="text-[#92400E] font-medium">Đã chấm</span>
+                        ) : (
+                          <span className="text-[#57534E]">Chờ chấm</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSub(s)}
+                          className="text-xs font-medium text-[#8F1519] hover:underline cursor-pointer"
+                        >
+                          Chấm điểm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onPrintSubmission(s.id)}
+                          className="text-xs font-medium text-[#44403C] hover:underline cursor-pointer"
+                        >
+                          In phiếu
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: 36-QUESTION STATS */}
+      {tab === 'stats' && (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <h2 className="text-base font-semibold text-[#1C1917]">
+              Thống kê chi tiết kết quả trả lời 36 câu hỏi trắc nghiệm
+            </h2>
+            <button
+              type="button"
+              onClick={() =>
+                downloadTextFile('phu_luc_thong_ke_36_cau.csv', exportAppendixCsv(scopedReport))
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1C1917] bg-white border border-[#D6D0C6] hover:bg-[#F5F2ED] rounded-md cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Xuất CSV phụ lục</span>
+            </button>
+          </div>
+
+          {QUESTION_GROUPS.map((g) => {
+            const rows = scopedReport.questionStats.filter((r) => r.groupId === g.id);
+            const gSum = scopedReport.groupSummaries.find((x) => x.groupId === g.id)!;
+            return (
+              <div key={g.id} className="bg-white border border-[#E5E0D8] rounded-lg overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-[#E5E0D8] flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F5]">
+                  <div className="text-sm font-semibold text-[#1C1917]">{g.appendixTitle}</div>
+                  <div className="text-xs text-[#57534E] font-mono tabular-nums">
+                    Đúng: {gSum.correctResponses}/{gSum.totalResponses} lượt ({gSum.percentCorrect}%)
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-xs text-[#57534E] border-b border-[#E5E0D8]">
+                        <th className="py-2.5 px-4 text-left font-medium">Câu hỏi</th>
+                        <th className="py-2.5 px-3 text-center font-medium">Đáp án</th>
+                        <th className="py-2.5 px-3 text-right font-medium">Chọn A</th>
+                        <th className="py-2.5 px-3 text-right font-medium">Chọn B</th>
+                        <th className="py-2.5 px-3 text-right font-medium">Chọn C</th>
+                        <th className="py-2.5 px-3 text-right font-medium">Tổng trả lời</th>
+                        <th className="py-2.5 px-4 text-right font-medium">Trả lời đúng</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E0D8]">
+                      {rows.map((r) => (
+                        <tr key={r.id}>
+                          <td className="py-2.5 px-4 text-[#1C1917]">Câu {r.number}</td>
+                          <td className="py-2.5 px-3 text-center font-mono font-semibold text-[#8F1519]">
+                            {r.correct}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.countA}</td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.countB}</td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.countC}</td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                            {r.totalAnswered}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono tabular-nums font-semibold">
+                            {r.correctCount}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* TAB 3: MULTI-UNIT & REPORT SETTINGS */}
+      {tab === 'settings' && (
+        <form
+          onSubmit={handleSaveSettingsSubmit}
+          className="bg-white border border-[#E5E0D8] rounded-lg p-6 sm:p-8 space-y-6 max-w-4xl"
+        >
+          <div>
+            <h2 className="text-lg font-bold text-[#1C1917]">
+              Cấu hình đơn vị (dùng chung cho nhiều Đảng bộ, Chi bộ)
+            </h2>
+            <p className="text-xs text-[#57534E] mt-1 leading-relaxed">
+              Thay đổi thông tin dưới đây sẽ cập nhật đồng bộ trên <strong>Header</strong>,{' '}
+              <strong>Footer</strong>, trang thi, <strong>Phiếu đánh giá nhận thức (5 trang)</strong>{' '}
+              và <strong>Báo cáo kèm Phụ lục (4 trang)</strong>.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Cấp ủy cấp trên trực tiếp (vd: ĐẢNG BỘ PHƯỜNG BUÔN HỒ)
+              </label>
+              <input
+                type="text"
+                value={settingsDraft.higherCommitteeName}
+                onChange={(e) =>
+                  setSettingsDraft((p) => ({ ...p, higherCommitteeName: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Tên Đảng bộ / Đảng ủy cơ sở (vd: ĐẢNG BỘ TRƯỜNG TIỂU HỌC VÀ THCS NGUYỄN KHUYẾN)
+              </label>
+              <input
+                type="text"
+                value={settingsDraft.parentCommitteeName}
+                onChange={(e) =>
+                  setSettingsDraft((p) => ({ ...p, parentCommitteeName: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Tên Chi bộ mặc định (vd: CHI BỘ 1)
+              </label>
+              <input
+                type="text"
+                value={settingsDraft.branchName}
+                onChange={(e) => setSettingsDraft((p) => ({ ...p, branchName: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Tỉnh / Thành phố (vd: tỉnh Đắk Lắk)
+              </label>
+              <input
+                type="text"
+                value={settingsDraft.provinceLocation}
+                onChange={(e) =>
+                  setSettingsDraft((p) => ({ ...p, provinceLocation: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Danh sách các Chi bộ trực thuộc (phân cách bằng dấu phẩy — nếu dùng chung cho cả
+                Đảng bộ)
+              </label>
+              <input
+                type="text"
+                placeholder="Ví dụ: Chi bộ 1, Chi bộ 2, Chi bộ 3, Chi bộ Văn phòng"
+                value={settingsDraft.branchList}
+                onChange={(e) => setSettingsDraft((p) => ({ ...p, branchList: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+              <div className="text-[11px] text-[#78716C] mt-1">
+                Khi khai báo nhiều chi bộ, người dự thi sẽ có ô chọn đúng chi bộ của mình; quản trị
+                viên lọc và in báo cáo riêng từng chi bộ hoặc gộp toàn Đảng bộ.
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">Số báo cáo</label>
+              <input
+                type="text"
+                value={settingsDraft.reportNumber}
+                onChange={(e) => setSettingsDraft((p) => ({ ...p, reportNumber: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Địa danh ký văn bản (vd: Buôn Hồ)
+              </label>
+              <input
+                type="text"
+                value={settingsDraft.reportPlace}
+                onChange={(e) => setSettingsDraft((p) => ({ ...p, reportPlace: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-xs font-medium text-[#1C1917] mb-1">Ngày</label>
+                <input
+                  type="text"
+                  value={settingsDraft.reportDay}
+                  onChange={(e) => setSettingsDraft((p) => ({ ...p, reportDay: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#1C1917] mb-1">Tháng</label>
+                <input
+                  type="text"
+                  value={settingsDraft.reportMonth}
+                  onChange={(e) => setSettingsDraft((p) => ({ ...p, reportMonth: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#1C1917] mb-1">Năm</label>
+                <input
+                  type="text"
+                  value={settingsDraft.reportYear}
+                  onChange={(e) => setSettingsDraft((p) => ({ ...p, reportYear: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Tên đợt học tập, quán triệt
+              </label>
+              <input
+                type="text"
+                value={settingsDraft.studyBatchLabel}
+                onChange={(e) =>
+                  setSettingsDraft((p) => ({ ...p, studyBatchLabel: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Tổng số đảng viên của đơn vị (Mục A.1)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={settingsDraft.totalMembers}
+                onChange={(e) =>
+                  setSettingsDraft((p) => ({ ...p, totalMembers: Number(e.target.value) || 0 }))
+                }
+                className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Số được miễn học tập, đánh giá (Mục A.3)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={settingsDraft.exemptMembers}
+                onChange={(e) =>
+                  setSettingsDraft((p) => ({ ...p, exemptMembers: Number(e.target.value) || 0 }))
+                }
+                className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Điểm tối đa trắc nghiệm (tối đa 40; phần còn lại là liên hệ)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={40}
+                value={settingsDraft.quizMaxScore}
+                onChange={(e) =>
+                  setSettingsDraft((p) => ({
+                    ...p,
+                    quizMaxScore: Math.min(40, Math.max(0, Number(e.target.value) || 0)),
+                  }))
+                }
+                className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-[#D6D0C6] rounded-md"
+              />
+              <div className="text-[11px] text-[#78716C] mt-1">
+                Trắc nghiệm {settingsDraft.quizMaxScore} + Liên hệ {40 - settingsDraft.quizMaxScore}{' '}
+                = 40 điểm.
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Họ tên Bí thư ký tên
+              </label>
+              <input
+                type="text"
+                value={settingsDraft.secretaryName}
+                onChange={(e) => setSettingsDraft((p) => ({ ...p, secretaryName: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Tên đơn vị báo cáo (cuối Báo cáo)
+              </label>
+              <input
+                type="text"
+                value={settingsDraft.reportAuthorLabel}
+                onChange={(e) =>
+                  setSettingsDraft((p) => ({ ...p, reportAuthorLabel: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Căn cứ Công văn (phần mở đầu Báo cáo)
+              </label>
+              <input
+                type="text"
+                value={settingsDraft.dispatchRef}
+                onChange={(e) => setSettingsDraft((p) => ({ ...p, dispatchRef: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Căn cứ văn bản 1 (in ở Phiếu đánh giá & Footer)
+              </label>
+              <textarea
+                rows={2}
+                value={settingsDraft.planRef1}
+                onChange={(e) => setSettingsDraft((p) => ({ ...p, planRef1: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Căn cứ văn bản 2 (in ở Phiếu đánh giá & Footer)
+              </label>
+              <textarea
+                rows={2}
+                value={settingsDraft.planRef2}
+                onChange={(e) => setSettingsDraft((p) => ({ ...p, planRef2: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Khái quát hình thức, đối tượng và kết quả tuyên truyền (Mục II.2)
+              </label>
+              <textarea
+                rows={3}
+                value={settingsDraft.propagandaSummary}
+                onChange={(e) =>
+                  setSettingsDraft((p) => ({ ...p, propagandaSummary: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                III.1. Kết quả đạt được
+              </label>
+              <textarea
+                rows={3}
+                value={settingsDraft.achievements}
+                onChange={(e) => setSettingsDraft((p) => ({ ...p, achievements: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                III.2. Hạn chế, khó khăn, vướng mắc; nguyên nhân chưa hoàn thành
+              </label>
+              <textarea
+                rows={3}
+                value={settingsDraft.limitations}
+                onChange={(e) => setSettingsDraft((p) => ({ ...p, limitations: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                III.3. Kiến nghị, đề xuất (nếu có)
+              </label>
+              <textarea
+                rows={2}
+                value={settingsDraft.recommendations}
+                onChange={(e) =>
+                  setSettingsDraft((p) => ({ ...p, recommendations: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                Nơi nhận (mỗi dòng 1 mục)
+              </label>
+              <textarea
+                rows={2}
+                value={settingsDraft.recipients}
+                onChange={(e) => setSettingsDraft((p) => ({ ...p, recipients: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              />
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-[#E5E0D8] flex justify-end">
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer disabled:opacity-60"
+            >
+              <Save className="w-4 h-4" />
+              <span>{savingSettings ? 'Đang lưu...' : 'Lưu cấu hình đơn vị & báo cáo'}</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* TAB 4: CHANGE ADMIN PASSWORD */}
+      {tab === 'security' && (
+        <form
+          onSubmit={handleChangePassword}
+          className="bg-white border border-[#E5E0D8] rounded-lg p-6 sm:p-8 max-w-lg space-y-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <KeyRound className="w-5 h-5 text-[#8F1519]" />
+            <h2 className="text-base font-bold text-[#1C1917]">Đổi mật khẩu quản trị viên</h2>
+          </div>
+          <p className="text-xs text-[#57534E] leading-relaxed">
+            Mật khẩu này dùng để mở khóa mục Chấm điểm, Thống kê, Cấu hình đơn vị và In biểu mẫu.
+            Khuyến nghị đổi ngay mật khẩu mặc định để bảo mật số liệu của đơn vị.
+          </p>
+
+          <div>
+            <label className="block text-xs font-medium text-[#1C1917] mb-1">Mật khẩu mới</label>
+            <input
+              type="password"
+              value={newPwd}
+              onChange={(e) => setNewPwd(e.target.value)}
+              placeholder="Ít nhất 6 ký tự"
+              className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#1C1917] mb-1">
+              Xác nhận mật khẩu mới
+            </label>
+            <input
+              type="password"
+              value={confirmPwd}
+              onChange={(e) => setConfirmPwd(e.target.value)}
+              placeholder="Nhập lại mật khẩu mới"
+              className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
+              required
+            />
+          </div>
+
+          {pwdError && (
+            <div className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 rounded">
+              {pwdError}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={savingPwd}
+            className="px-5 py-2.5 text-sm font-medium text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer disabled:opacity-60"
+          >
+            {savingPwd ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
+          </button>
+        </form>
+      )}
+
+      {/* GRADING MODAL */}
+      {selectedSub && (
+        <GradingModal
+          submission={selectedSub}
+          settings={settings}
+          onClose={() => setSelectedSub(null)}
+          onSave={async (grade) => {
+            await onSaveGrade(selectedSub.id, grade);
+            setSelectedSub(null);
+            showToast(`Đã lưu kết quả chấm điểm cho đồng chí ${selectedSub.fullName}.`);
+          }}
+          onDelete={async () => {
+            await onDeleteSubmission(selectedSub.id);
+            setSelectedSub(null);
+            showToast('Đã xóa phiếu đánh giá.');
+          }}
+        />
+      )}
+
+      {/* PAPER ENTRY MODAL */}
+      {paperOpen && (
+        <PaperEntryModal
+          defaultBranch={branchOptions[0] || settings.branchName}
+          branches={branchOptions}
+          onClose={() => setPaperOpen(false)}
+          onCreate={async (input) => {
+            await onCreatePaper(input);
+            setPaperOpen(false);
+            showToast('Đã nhập phiếu giấy vào hệ thống.');
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ==================== GRADING MODAL ==================== */
+function GradingModal({
+  submission,
+  settings,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  submission: EvaluationSubmission;
+  settings: ReportSettings;
+  onClose: () => void;
+  onSave: (grade: GradeUpdateInput) => Promise<void>;
+  onDelete: () => Promise<void>;
+}) {
+  const quizMax = settings.quizMaxScore ?? 30;
+  const reflectionMax = Math.max(0, 40 - quizMax);
+  const autoQuizScore = Number(((submission.correctCount / TOTAL_QUESTIONS) * quizMax).toFixed(1));
+
+  const [isExempt, setIsExempt] = useState(Boolean(submission.isExempt));
+  const [studyFullyCompleted, setStudyFullyCompleted] = useState(
+    typeof submission.studyFullyCompleted === 'boolean'
+      ? submission.studyFullyCompleted
+      : isFullyStudied(submission)
+  );
+  const [studyRemark, setStudyRemark] = useState(
+    submission.studyRemark || settings.studyBatchLabel
+  );
+  const [scoreStudy, setScoreStudy] = useState(
+    submission.isGraded ? submission.scoreStudy : isFullyStudied(submission) ? 50 : 0
+  );
+  const [scoreQuiz, setScoreQuiz] = useState(
+    submission.isGraded && typeof submission.scoreQuiz === 'number'
+      ? submission.scoreQuiz
+      : autoQuizScore
+  );
+  const [scoreReflection, setScoreReflection] = useState(
+    submission.isGraded && typeof submission.scoreReflection === 'number'
+      ? submission.scoreReflection
+      : submission.practiceReflection?.trim()
+        ? reflectionMax
+        : 0
+  );
+  const [reflectionQuality, setReflectionQuality] = useState<ReflectionQuality>(
+    submission.reflectionQuality ||
+      (submission.practiceReflection?.trim() ? 'relevant' : 'not_relevant')
+  );
+  const [reflectionRemark, setReflectionRemark] = useState(submission.reflectionRemark || '');
+  const [hasPropaganda, setHasPropaganda] = useState(
+    typeof submission.hasPropaganda === 'boolean'
+      ? submission.hasPropaganda
+      : Boolean(submission.propWithOrg || submission.propSelf)
+  );
+  const [propagandaEvidence, setPropagandaEvidence] = useState(
+    submission.propagandaEvidence || submission.propMethod || ''
+  );
+  const [scorePropaganda, setScorePropaganda] = useState(
+    submission.isGraded
+      ? submission.scorePropaganda
+      : submission.propWithOrg || submission.propSelf
+        ? 10
+        : 0
+  );
+  const [isConfirmed, setIsConfirmed] = useState(
+    submission.isGraded ? submission.isConfirmed : isFullyStudied(submission)
+  );
+  const [saving, setSaving] = useState(false);
+
+  const scoreAwareness = Math.min(40, Math.max(0, Number((scoreQuiz + scoreReflection).toFixed(1))));
+  const totalScore = Math.min(
+    100,
+    Math.max(0, Number((scoreStudy + scoreAwareness + scorePropaganda).toFixed(1)))
+  );
+  const classification = computeClassification(totalScore);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const confirmFlag = isConfirmed && studyFullyCompleted;
+      await onSave({
+        isExempt,
+        studyFullyCompleted,
+        studyRemark,
+        scoreStudy,
+        scoreQuiz,
+        scoreReflection,
+        scoreAwareness,
+        reflectionQuality,
+        reflectionRemark,
+        hasPropaganda,
+        propagandaEvidence,
+        scorePropaganda,
+        totalScore,
+        classification,
+        isConfirmed: confirmFlag,
+        status: confirmFlag ? 'confirmed' : 'submitted',
+        confirmDay: settings.reportDay || '...',
+        confirmMonth: settings.reportMonth || '01',
+        confirmYear: settings.reportYear || '2027',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+      <div className="bg-white rounded-lg border border-[#E5E0D8] w-full max-w-2xl max-h-[90vh] flex flex-col">
+        <div className="px-6 py-4 border-b border-[#E5E0D8] flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-bold text-[#1C1917]">
+              Chấm điểm Phần 3 · {submission.fullName}
+            </h3>
+            <p className="text-xs text-[#57534E]">
+              {submission.partyCell} · Trắc nghiệm đúng {submission.correctCount}/{TOTAL_QUESTIONS}{' '}
+              câu ({((submission.correctCount / TOTAL_QUESTIONS) * 100).toFixed(1)}%)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded hover:bg-[#F5F2ED] cursor-pointer"
+          >
+            <X className="w-5 h-5 text-[#57534E]" />
+          </button>
+        </div>
+
+        <div className="p-6 overflow-y-auto space-y-5 text-sm">
+          <div className="bg-[#FAF8F5] border border-[#E5E0D8] rounded-md p-4 space-y-2 text-xs">
+            <div>
+              <strong>Liên hệ, vận dụng của đảng viên:</strong>{' '}
+              <span className="text-[#44403C] whitespace-pre-wrap">
+                {submission.practiceReflection || '(Chưa nhập nội dung)'}
+              </span>
+            </div>
+            <div>
+              <strong>Tuyên truyền:</strong>{' '}
+              {submission.propWithOrg ? 'Cùng cấp ủy/đơn vị' : ''}
+              {submission.propWithOrg && submission.propSelf ? '; ' : ''}
+              {submission.propSelf ? 'Tự tuyên truyền' : ''}
+              {!submission.propWithOrg && !submission.propSelf ? 'Chưa đánh dấu' : ''}
+              {submission.propMethod ? ` — ${submission.propMethod}` : ''}
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-[#57534E]">
+            <input
+              type="checkbox"
+              checked={isExempt}
+              onChange={(e) => setIsExempt(e.target.checked)}
+              className="accent-[#8F1519]"
+            />
+            <span>Đảng viên thuộc diện miễn học tập, đánh giá</span>
+          </label>
+
+          <div className="space-y-2 border-t border-[#E5E0D8] pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-[#1C1917]">
+                1. Tham gia nghiên cứu, học tập (tối đa 50 điểm)
+              </strong>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                step={0.5}
+                value={scoreStudy}
+                onChange={(e) =>
+                  setScoreStudy(Math.min(50, Math.max(0, Number(e.target.value) || 0)))
+                }
+                className="w-24 px-2.5 py-1 text-right font-mono tabular-nums border border-[#D6D0C6] rounded"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={studyFullyCompleted}
+                onChange={(e) => {
+                  setStudyFullyCompleted(e.target.checked);
+                  if (!e.target.checked) setIsConfirmed(false);
+                }}
+                className="accent-[#8F1519]"
+              />
+              <span>Đã học tập đầy đủ (không tính trùng)</span>
+            </label>
+            <input
+              type="text"
+              placeholder="Ghi chú đợt học tập / học bù..."
+              value={studyRemark}
+              onChange={(e) => setStudyRemark(e.target.value)}
+              className="w-full px-3 py-1.5 text-xs border border-[#D6D0C6] rounded"
+            />
+          </div>
+
+          <div className="space-y-2 border-t border-[#E5E0D8] pt-4">
+            <div className="flex items-center justify-between">
+              <strong className="text-[#1C1917]">2. Kết quả nhận thức (tối đa 40 điểm)</strong>
+              <span className="font-mono tabular-nums font-bold text-[#8F1519]">
+                {scoreAwareness}/40
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block text-[#57534E] mb-1">
+                  Điểm trắc nghiệm (gợi ý: {autoQuizScore}/{quizMax})
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={40}
+                  step={0.1}
+                  value={scoreQuiz}
+                  onChange={(e) =>
+                    setScoreQuiz(Math.min(40, Math.max(0, Number(e.target.value) || 0)))
+                  }
+                  className="w-full px-2.5 py-1.5 font-mono tabular-nums border border-[#D6D0C6] rounded"
+                />
+              </div>
+              <div>
+                <label className="block text-[#57534E] mb-1">
+                  Điểm liên hệ, vận dụng (tối đa {reflectionMax})
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={40}
+                  step={0.5}
+                  value={scoreReflection}
+                  onChange={(e) =>
+                    setScoreReflection(Math.min(40, Math.max(0, Number(e.target.value) || 0)))
+                  }
+                  className="w-full px-2.5 py-1.5 font-mono tabular-nums border border-[#D6D0C6] rounded"
+                />
+              </div>
+            </div>
+            <div className="flex gap-4 text-xs pt-1">
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="radio"
+                  checked={reflectionQuality === 'relevant'}
+                  onChange={() => setReflectionQuality('relevant')}
+                  className="accent-[#8F1519]"
+                />
+                <span>Liên hệ sát thực tiễn</span>
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="radio"
+                  checked={reflectionQuality === 'not_relevant'}
+                  onChange={() => setReflectionQuality('not_relevant')}
+                  className="accent-[#8F1519]"
+                />
+                <span>Chưa sát / chưa thực hiện</span>
+              </label>
+            </div>
+            <input
+              type="text"
+              placeholder="Nhận xét phần liên hệ, vận dụng..."
+              value={reflectionRemark}
+              onChange={(e) => setReflectionRemark(e.target.value)}
+              className="w-full px-3 py-1.5 text-xs border border-[#D6D0C6] rounded"
+            />
+          </div>
+
+          <div className="space-y-2 border-t border-[#E5E0D8] pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-[#1C1917]">3. Tham gia tuyên truyền (tối đa 10 điểm)</strong>
+              <input
+                type="number"
+                min={0}
+                max={10}
+                step={0.5}
+                value={scorePropaganda}
+                onChange={(e) =>
+                  setScorePropaganda(Math.min(10, Math.max(0, Number(e.target.value) || 0)))
+                }
+                className="w-24 px-2.5 py-1 text-right font-mono tabular-nums border border-[#D6D0C6] rounded"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={hasPropaganda}
+                onChange={(e) => {
+                  setHasPropaganda(e.target.checked);
+                  if (!e.target.checked) setScorePropaganda(0);
+                }}
+                className="accent-[#8F1519]"
+              />
+              <span>Đã tham gia tuyên truyền, có minh chứng</span>
+            </label>
+            <input
+              type="text"
+              placeholder="Ghi chú minh chứng tuyên truyền..."
+              value={propagandaEvidence}
+              onChange={(e) => setPropagandaEvidence(e.target.value)}
+              className="w-full px-3 py-1.5 text-xs border border-[#D6D0C6] rounded"
+            />
+          </div>
+
+          <div className="bg-[#FAF8F5] border border-[#E5E0D8] rounded-md p-4 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="text-xs text-[#57534E]">Tổng điểm & Xếp loại</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#8F1519]">
+                {totalScore}/100 · {getClassificationLabel(classification)}
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium text-[#1C1917] cursor-pointer">
+              <input
+                type="checkbox"
+                disabled={!studyFullyCompleted}
+                checked={isConfirmed && studyFullyCompleted}
+                onChange={(e) => setIsConfirmed(e.target.checked)}
+                className="w-4 h-4 accent-[#166534]"
+              />
+              <span>Xác nhận hoàn thành & khóa phiếu</span>
+            </label>
+          </div>
+        </div>
+
+        <div className="px-6 py-4 border-t border-[#E5E0D8] flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onDelete}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#991B1B] hover:underline cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Xóa phiếu</span>
+          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-sm text-[#44403C] bg-[#F5F2ED] hover:bg-[#EAE5DC] rounded-md cursor-pointer"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSave}
+              className="px-5 py-2 text-sm font-medium text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer disabled:opacity-60"
+            >
+              {saving ? 'Đang lưu...' : 'Lưu kết quả chấm'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== PAPER ENTRY MODAL ==================== */
+function PaperEntryModal({
+  defaultBranch,
+  branches,
+  onClose,
+  onCreate,
+}: {
+  defaultBranch: string;
+  branches: string[];
+  onClose: () => void;
+  onCreate: (input: OnlineSubmissionInput & { isExempt?: boolean }) => Promise<void>;
+}) {
+  const [fullName, setFullName] = useState('');
+  const [positionUnit, setPositionUnit] = useState('');
+  const [partyCell, setPartyCell] = useState(defaultBranch);
+  const [studyProvincialConf, setStudyProvincialConf] = useState(true);
+  const [studyLocalConf, setStudyLocalConf] = useState(false);
+  const [studyMakeupOrOther, setStudyMakeupOrOther] = useState(false);
+  const [answers, setAnswers] = useState<Record<string, AnswerOption | ''>>({});
+  const [practiceReflection, setPracticeReflection] = useState('');
+  const [propWithOrg, setPropWithOrg] = useState(false);
+  const [propSelf, setPropSelf] = useState(false);
+  const [propMethod, setPropMethod] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fullName.trim()) return;
+    setSaving(true);
+    try {
+      await onCreate({
+        fullName,
+        positionUnit,
+        partyCell: partyCell || defaultBranch,
+        email: '',
+        studyProvincialConf,
+        studyProvincialLocation: '',
+        studyLocalConf,
+        studyLocalTime: '',
+        studyLocalLocation: '',
+        studyMakeupOrOther,
+        studyMakeupTime: '',
+        studyMakeupLocation: '',
+        answers,
+        practiceReflection,
+        propWithOrg,
+        propSelf,
+        propMethod,
+        propTimePlaceAudience: '',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+      <form
+        onSubmit={handleSave}
+        className="bg-white rounded-lg border border-[#E5E0D8] w-full max-w-3xl max-h-[90vh] flex flex-col"
+      >
+        <div className="px-6 py-4 border-b border-[#E5E0D8] flex items-center justify-between">
+          <h3 className="text-base font-bold text-[#1C1917]">Nhập nhanh phiếu giấy của đảng viên</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded hover:bg-[#F5F2ED] cursor-pointer"
+          >
+            <X className="w-5 h-5 text-[#57534E]" />
+          </button>
+        </div>
+
+        <div className="p-6 overflow-y-auto space-y-5 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <input
+              type="text"
+              required
+              placeholder="Họ và tên đảng viên *"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              className="px-3 py-2 border border-[#D6D0C6] rounded-md"
+            />
+            <input
+              type="text"
+              placeholder="Chức vụ, đơn vị công tác"
+              value={positionUnit}
+              onChange={(e) => setPositionUnit(e.target.value)}
+              className="px-3 py-2 border border-[#D6D0C6] rounded-md"
+            />
+            {branches.length > 1 ? (
+              <select
+                value={partyCell}
+                onChange={(e) => setPartyCell(e.target.value)}
+                className="px-3 py-2 border border-[#D6D0C6] rounded-md bg-white"
+              >
+                {branches.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                placeholder="Chi bộ"
+                value={partyCell}
+                onChange={(e) => setPartyCell(e.target.value)}
+                className="px-3 py-2 border border-[#D6D0C6] rounded-md"
+              />
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-4 text-xs">
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={studyProvincialConf}
+                onChange={(e) => setStudyProvincialConf(e.target.checked)}
+                className="accent-[#8F1519]"
+              />
+              <span>Hội nghị ngày 24/12/2026</span>
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={studyLocalConf}
+                onChange={(e) => setStudyLocalConf(e.target.checked)}
+                className="accent-[#8F1519]"
+              />
+              <span>Hội nghị cấp ủy cơ quan/địa phương</span>
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={studyMakeupOrOther}
+                onChange={(e) => setStudyMakeupOrOther(e.target.checked)}
+                className="accent-[#8F1519]"
+              />
+              <span>Học bù / hình thức khác</span>
+            </label>
+          </div>
+
+          <div className="space-y-3">
+            <div className="text-xs font-semibold text-[#1C1917]">
+              Khoanh nhanh đáp án 36 câu trắc nghiệm:
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {QUESTION_GROUPS.map((g) => (
+                <div key={g.id} className="border border-[#E5E0D8] rounded p-3">
+                  <div className="text-[11px] font-semibold text-[#57534E] mb-2">
+                    Bảng {g.id}: {g.shortTitle}
+                  </div>
+                  <div className="space-y-1.5">
+                    {getQuestionsByGroup(g.id).map((q) => (
+                      <div key={q.id} className="flex items-center justify-between text-xs">
+                        <span className="text-[#1C1917] tabular-nums">Câu {q.number}</span>
+                        <div className="flex gap-1">
+                          {(['A', 'B', 'C'] as AnswerOption[]).map((opt) => (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() => setAnswers((p) => ({ ...p, [q.id]: opt }))}
+                              className={`w-7 h-6 rounded border font-mono text-[11px] cursor-pointer ${
+                                answers[q.id] === opt
+                                  ? 'bg-[#8F1519] text-white border-[#8F1519]'
+                                  : 'bg-white text-[#44403C] border-[#D6D0C6]'
+                              }`}
+                            >
+                              {opt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <textarea
+            rows={2}
+            placeholder="Tóm tắt nội dung liên hệ, vận dụng (nếu có)"
+            value={practiceReflection}
+            onChange={(e) => setPracticeReflection(e.target.value)}
+            className="w-full px-3 py-2 text-xs border border-[#D6D0C6] rounded-md"
+          />
+
+          <div className="flex flex-wrap gap-4 text-xs">
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={propWithOrg}
+                onChange={(e) => setPropWithOrg(e.target.checked)}
+                className="accent-[#8F1519]"
+              />
+              <span>Cùng cấp ủy tuyên truyền</span>
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={propSelf}
+                onChange={(e) => setPropSelf(e.target.checked)}
+                className="accent-[#8F1519]"
+              />
+              <span>Tự tuyên truyền</span>
+            </label>
+            <input
+              type="text"
+              placeholder="Hình thức tuyên truyền"
+              value={propMethod}
+              onChange={(e) => setPropMethod(e.target.value)}
+              className="flex-1 min-w-[200px] px-2.5 py-1 border border-[#D6D0C6] rounded"
+            />
+          </div>
+          <div className="text-[11px] text-[#78716C] tabular-nums">
+            Đã nhập {QUESTIONS.filter((q) => answers[q.id]).length}/{TOTAL_QUESTIONS} câu hỏi.
+          </div>
+        </div>
+
+        <div className="px-6 py-4 border-t border-[#E5E0D8] flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-sm text-[#44403C] bg-[#F5F2ED] hover:bg-[#EAE5DC] rounded-md cursor-pointer"
+          >
+            Hủy
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-5 py-2 text-sm font-medium text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer disabled:opacity-60"
+          >
+            {saving ? 'Đang lưu...' : 'Lưu phiếu giấy'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
