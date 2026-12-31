@@ -79,18 +79,17 @@
   box-sizing: border-box;
 }
 
-.doc-sheet p {
-  margin-top: 0;
-}
-
-.doc-sheet table {
+.doc-sheet table,
+.doc-measure-host table {
   border-collapse: collapse;
   width: 100%;
   table-layout: fixed;
 }
 
 .doc-sheet th,
-.doc-sheet td {
+.doc-sheet td,
+.doc-measure-host th,
+.doc-measure-host td {
   border: 1px solid #000000;
   padding: 3px 5px;
   vertical-align: middle;
@@ -99,9 +98,15 @@
   box-sizing: border-box;
 }
 
-.doc-sheet tr {
+.doc-sheet tr,
+.doc-measure-host tr {
   break-inside: avoid;
   page-break-inside: avoid;
+}
+
+.doc-sheet p,
+.doc-measure-host p {
+  margin-top: 0;
 }
 
 .doc-header-grid {

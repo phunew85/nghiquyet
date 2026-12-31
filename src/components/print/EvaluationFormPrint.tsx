@@ -1,38 +1,20 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getQuestionsByGroup, QUESTION_GROUPS, TOTAL_QUESTIONS } from '../../data/questions';
 import { isFullyStudied } from '../../lib/stats';
 import { EvaluationSubmission, ReportSettings } from '../../types';
+import {
+  isLikelySubheading,
+  MeasureHost,
+  measureOuterHeight,
+  renderFormattedInline,
+  SheetFrame,
+  splitIntoSentences,
+  splitWordsBalanced,
+} from './printUtils';
 
 interface EvaluationFormPrintProps {
   submission: EvaluationSubmission | null; // null = blank printable form
   settings: ReportSettings;
-}
-
-function SheetFrame({
-  page,
-  total,
-  label,
-  children,
-}: {
-  page: number;
-  total: number;
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="doc-sheet-item">
-      <div className="doc-sheet-label no-print">
-        <span>{label}</span>
-        <span>
-          Trang {page} / {total} · Khổ A4
-        </span>
-      </div>
-      <section className="doc-sheet">
-        {page > 1 && <div className="doc-page-num">{page}</div>}
-        <div className="doc-sheet-body">{children}</div>
-      </section>
-    </div>
-  );
 }
 
 function DottedLines({ count }: { count: number }) {
@@ -85,41 +67,6 @@ function normalizePartyNameForSentence(name: string): string {
     .replace(/^ĐẢNG ỦY\s+/i, 'Đảng ủy ');
 }
 
-/**
- * Safely renders simple Markdown bold (**...**) into React <strong> nodes
- * and strips any stray unmatched asterisks so official printouts stay clean.
- */
-function renderFormattedInline(text: string): React.ReactNode[] {
-  const parts = text.split(/(\*\*[^*\n]+?\*\*)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>;
-    }
-    return <span key={i}>{part.replace(/\*\*/g, '')}</span>;
-  });
-}
-
-function plainTextLength(text: string): number {
-  return text.replace(/\*\*/g, '').trim().length;
-}
-
-function isLikelySubheading(para: string): boolean {
-  const stripped = para.replace(/\*\*/g, '').trim();
-  if (stripped.length === 0 || stripped.length > 130) return false;
-  // Whole paragraph wrapped in **...**
-  if (/^\*\*[^*]+\*\*[:.]?$/.test(para.trim())) return true;
-  // Numbered short section title like "1. Đối với..." or "a) ..."
-  if (/^(\d+\.|[IVX]+\.|[a-z]\))\s+/.test(stripped) && !/[.!?]$/.test(stripped)) return true;
-  return false;
-}
-
-// Conservative height calculation for 12pt Times New Roman, line-height 1.38 inside 165mm x 257mm.
-// Real rendered line height ~= 16.6pt ~= 5.85mm.
-// Real avg Vietnamese chars/line at 12pt in 165mm ~= 82–88; we budget 70 to guarantee safety cushion!
-const CHARS_PER_LINE_12PT = 70;
-const PAGE3_ESSAY_LINE_BUDGET = 6.5; // ~38mm under Bảng 3/4/5 + heading II, leaving generous bottom whitespace
-const CONTINUATION_LINE_BUDGET = 33; // ~193–215mm inside 257mm box, always leaving >= 25mm clean bottom margin
-
 interface EssayParagraph {
   text: string;
   isHeading: boolean;
@@ -132,216 +79,15 @@ interface EssayPagePlan {
   muc3OnSeparatePage: boolean;
 }
 
-function estimateParaLines(p: EssayParagraph): number {
-  const len = plainTextLength(p.text);
-  if (len === 0) return 0;
-  // First line of body paragraph loses ~4 chars due to 10mm indent
-  const effectiveChars = p.isHeading ? CHARS_PER_LINE_12PT - 2 : CHARS_PER_LINE_12PT;
-  const adjustedLen = p.isHeading || p.isContinuation ? len : len + 5;
-  const rawLines = Math.max(1, Math.ceil(adjustedLen / effectiveChars));
-  return rawLines + (p.isHeading ? 0.5 : 0.45);
-}
-
-/**
- * Splits a single paragraph cleanly at sentence/clause boundaries (. ! ? ;),
- * falling back to word boundaries only if a single clause exceeds capacity.
- */
-function splitParagraphToFit(
-  para: EssayParagraph,
-  maxLines: number
-): [EssayParagraph | null, EssayParagraph | null] {
-  if (maxLines < 1.8) return [null, para];
-
-  const approxCharBudget = Math.floor((maxLines - 0.5) * CHARS_PER_LINE_12PT) - 6;
-  const raw = para.text.trim();
-  const minCleanBreak = Math.floor(approxCharBudget * 0.45);
-
-  if (approxCharBudget < 35) return [null, para];
-
-  // 1. Prefer full sentence end (. ! ?)
-  let breakIdx = -1;
-  for (let i = Math.min(approxCharBudget, raw.length - 1); i >= minCleanBreak; i--) {
-    const ch = raw[i];
-    const next = raw[i + 1];
-    if ((ch === '.' || ch === '!' || ch === '?') && (!next || next === ' ')) {
-      breakIdx = i + 1;
-      break;
-    }
-  }
-
-  // 2. Next prefer clause boundary (; or :)
-  if (breakIdx === -1) {
-    for (let i = Math.min(approxCharBudget, raw.length - 1); i >= minCleanBreak; i--) {
-      const ch = raw[i];
-      const next = raw[i + 1];
-      if ((ch === ';' || ch === ':') && (!next || next === ' ')) {
-        breakIdx = i + 1;
-        break;
-      }
-    }
-  }
-
-  // 3. Fallback to word boundary (never chop a word or **bold** pair)
-  if (breakIdx === -1) {
-    const spaceIdx = raw.lastIndexOf(' ', approxCharBudget);
-    if (spaceIdx > 20) {
-      breakIdx = spaceIdx;
-    } else {
-      return [null, para];
-    }
-  }
-
-  let headText = raw.slice(0, breakIdx).trimEnd();
-  let tailText = raw.slice(breakIdx).trimStart();
-
-  // Avoid splitting inside an unclosed **bold** marker
-  const headBoldCount = (headText.match(/\*\*/g) || []).length;
-  if (headBoldCount % 2 === 1) {
-    const lastBoldOpen = headText.lastIndexOf('**');
-    if (lastBoldOpen > 15) {
-      tailText = headText.slice(lastBoldOpen) + ' ' + tailText;
-      headText = headText.slice(0, lastBoldOpen).trimEnd();
-    } else {
-      return [null, para];
-    }
-  }
-
-  if (!headText || !tailText) return [null, para];
-
-  return [
-    { text: headText, isHeading: para.isHeading, isContinuation: para.isContinuation },
-    { text: tailText, isHeading: false, isContinuation: true },
-  ];
-}
-
-function estimateMuc3Lines(s: EvaluationSubmission): number {
-  const methodLines = s.propMethod
-    ? Math.max(1.5, Math.ceil(plainTextLength(s.propMethod) / (CHARS_PER_LINE_12PT - 4)))
-    : 2.6;
-  const placeLines = s.propTimePlaceAudience
-    ? Math.max(
-        1.5,
-        Math.ceil(plainTextLength(s.propTimePlaceAudience) / (CHARS_PER_LINE_12PT - 4))
-      )
-    : 2.6;
-  // Heading (1.5) + Item 1 (3.8) + Item 2 label (1.3) + method + Item 3 label (1.3) + place + Signature block (8.0) + gaps (1.5)
-  return 18.7 + methodLines + placeLines;
-}
-
-function buildEssayPlan(submission: EvaluationSubmission): EssayPagePlan {
-  const rawLines = submission.practiceReflection
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-
-  const queue: EssayParagraph[] = rawLines.map((line) => ({
-    text: line,
-    isHeading: isLikelySubheading(line),
-  }));
-
-  const page3Paras: EssayParagraph[] = [];
-  let usedPage3 = 0;
-
-  while (queue.length > 0) {
-    const next = queue[0];
-    const needed = estimateParaLines(next);
-    const remaining = PAGE3_ESSAY_LINE_BUDGET - usedPage3;
-
-    // Never orphan a subheading at the very bottom of page 3
-    if (next.isHeading && remaining < needed + 2.2) {
-      break;
-    }
-
-    if (needed <= remaining) {
-      page3Paras.push(queue.shift()!);
-      usedPage3 += needed;
-    } else {
-      const [head, tail] = splitParagraphToFit(next, remaining);
-      if (head && tail && !next.isHeading) {
-        page3Paras.push(head);
-        queue[0] = tail;
-      }
-      break;
-    }
-  }
-
-  // If page 3 ended on a heading without any body line beneath it, move it to page 4
-  if (page3Paras.length > 0 && page3Paras[page3Paras.length - 1].isHeading) {
-    queue.unshift(page3Paras.pop()!);
-  }
-
-  const continuationPages: EssayParagraph[][] = [];
-  let current: EssayParagraph[] = [];
-  let used = 0;
-
-  const flushPage = () => {
-    if (current.length > 0) {
-      continuationPages.push(current);
-      current = [];
-      used = 0;
-    }
-  };
-
-  while (queue.length > 0) {
-    const next = queue[0];
-    const needed = estimateParaLines(next);
-    const remaining = CONTINUATION_LINE_BUDGET - used;
-
-    // Avoid leaving a heading alone at the bottom of a continuation page
-    if (next.isHeading && current.length > 0 && remaining < needed + 2.8) {
-      flushPage();
-      continue;
-    }
-
-    if (needed <= remaining) {
-      current.push(queue.shift()!);
-      used += needed;
-    } else if (current.length === 0 && needed > CONTINUATION_LINE_BUDGET) {
-      // Single giant paragraph taller than an entire A4 page — split cleanly
-      const [head, tail] = splitParagraphToFit(next, CONTINUATION_LINE_BUDGET);
-      if (head && tail) {
-        current.push(head);
-        queue[0] = tail;
-        flushPage();
-      } else {
-        current.push(queue.shift()!);
-        flushPage();
-      }
-    } else {
-      const [head, tail] = splitParagraphToFit(next, remaining);
-      if (head && tail && !next.isHeading) {
-        current.push(head);
-        queue[0] = tail;
-        flushPage();
-      } else {
-        flushPage();
-      }
-    }
-  }
-
-  if (current.length > 0) {
-    continuationPages.push(current);
-  }
-
-  // Decide if Mục III + Signature fits cleanly at the bottom of the last continuation page
-  const muc3Units = estimateMuc3Lines(submission);
-  let muc3OnSeparatePage = false;
-
-  if (continuationPages.length === 0) {
-    muc3OnSeparatePage = true;
-  } else {
-    const lastPage = continuationPages[continuationPages.length - 1];
-    const lastPageUsed = lastPage.reduce((sum, p) => sum + estimateParaLines(p), 0);
-    if (lastPageUsed + muc3Units > CONTINUATION_LINE_BUDGET) {
-      muc3OnSeparatePage = true;
-    }
-  }
-
+function paraStyle(p: EssayParagraph, isFirstOnPage: boolean): React.CSSProperties {
   return {
-    page3Paras,
-    continuationPages,
-    muc3OnSeparatePage,
+    textAlign: p.isHeading ? 'left' : 'justify',
+    textIndent: p.isHeading || p.isContinuation ? '0' : '10mm',
+    fontWeight: p.isHeading ? 700 : 400,
+    fontSize: '12pt',
+    lineHeight: 1.38,
+    marginTop: p.isHeading && !isFirstOnPage ? '8px' : '0',
+    marginBottom: p.isHeading ? '3px' : '5px',
   };
 }
 
@@ -349,22 +95,102 @@ function renderEssayParagraphs(paras: EssayParagraph[]) {
   return (
     <div>
       {paras.map((p, i) => (
-        <p
-          key={i}
-          style={{
-            textAlign: p.isHeading ? 'left' : 'justify',
-            textIndent: p.isHeading || p.isContinuation ? '0' : '10mm',
-            fontWeight: p.isHeading ? 700 : 400,
-            fontSize: '12pt',
-            lineHeight: 1.38,
-            marginTop: p.isHeading && i > 0 ? '7px' : '0',
-            marginBottom: p.isHeading ? '3px' : '5px',
-          }}
-        >
+        <p key={i} style={paraStyle(p, i === 0)}>
           {renderFormattedInline(p.text)}
         </p>
       ))}
     </div>
+  );
+}
+
+function QuizTablesPage3Content({
+  submission,
+}: {
+  submission: EvaluationSubmission | null;
+}) {
+  const g3 = QUESTION_GROUPS[2];
+  const g4 = QUESTION_GROUPS[3];
+  const g5 = QUESTION_GROUPS[4];
+  const g3Qs = getQuestionsByGroup(3);
+  const g4Qs = getQuestionsByGroup(4);
+  const g5Qs = getQuestionsByGroup(5);
+
+  return (
+    <>
+      <div className="doc-keep-together" style={{ marginBottom: '8px' }}>
+        <div
+          style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '2px', paddingLeft: '6mm' }}
+        >
+          Bảng số 3
+        </div>
+        <table style={{ fontSize: '11pt', lineHeight: 1.22 }}>
+          <AnswerTableColGroup />
+          <thead>
+            <tr>
+              <th colSpan={4} style={{ textAlign: 'center', fontWeight: 700, padding: '4px 7px' }}>
+                {g3.tableTitle}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {g3Qs.map((q) => (
+              <AnswerRow key={q.id} label={`Câu ${q.number}`} chosen={submission?.answers?.[q.id]} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="doc-keep-together" style={{ marginBottom: '8px' }}>
+        <div
+          style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '2px', paddingLeft: '6mm' }}
+        >
+          Bảng số 4
+        </div>
+        <table style={{ fontSize: '11pt', lineHeight: 1.22 }}>
+          <AnswerTableColGroup />
+          <thead>
+            <tr>
+              <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 7px' }}>
+                {g4.tableTitle}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {g4Qs.map((q) => (
+              <AnswerRow key={q.id} label={`Câu ${q.number}`} chosen={submission?.answers?.[q.id]} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="doc-keep-together" style={{ marginBottom: '10px' }}>
+        <div
+          style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '2px', paddingLeft: '6mm' }}
+        >
+          Bảng số 5
+        </div>
+        <table style={{ fontSize: '11pt', lineHeight: 1.22 }}>
+          <AnswerTableColGroup />
+          <thead>
+            <tr>
+              <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 7px' }}>
+                {g5.tableTitle}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {g5Qs.map((q) => (
+              <AnswerRow key={q.id} label={`Câu ${q.number}`} chosen={submission?.answers?.[q.id]} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div style={{ fontWeight: 700, fontSize: '12pt', lineHeight: 1.32, marginBottom: '5px' }}>
+        II. LIÊN HỆ, CỤ THỂ HÓA VÀ VẬN DỤNG NỘI DUNG ĐÃ HỌC VÀO VỊ TRÍ VIỆC LÀM, CHỨC TRÁCH,
+        NHIỆM VỤ CỦA BẢN THÂN
+      </div>
+    </>
   );
 }
 
@@ -457,19 +283,55 @@ function Muc3AndSignature({ submission }: { submission: EvaluationSubmission | n
   );
 }
 
+/**
+ * Helper to find the longest prefix of `units` whose exact DOM-rendered height fits in `maxPx`.
+ */
+function findFittingPrefixCount(
+  probeEl: HTMLElement,
+  units: string[],
+  isContinuation: boolean,
+  maxPx: number
+): number {
+  if (units.length === 0 || maxPx <= 0) return 0;
+
+  probeEl.style.textAlign = 'justify';
+  probeEl.style.textIndent = isContinuation ? '0' : '10mm';
+  probeEl.style.fontWeight = '400';
+  probeEl.style.fontSize = '12pt';
+  probeEl.style.lineHeight = '1.38';
+  probeEl.style.marginTop = '0';
+  probeEl.style.marginBottom = '5px';
+
+  const measureText = (txt: string) => {
+    probeEl.textContent = txt.replace(/\*\*/g, '');
+    return measureOuterHeight(probeEl);
+  };
+
+  let lo = 1;
+  let hi = units.length;
+  let best = 0;
+
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const candidate = units.slice(0, mid).join(' ');
+    const h = measureText(candidate);
+    if (h <= maxPx) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  return best;
+}
+
 export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrintProps) {
   const s = submission;
   const g1 = QUESTION_GROUPS[0];
   const g2 = QUESTION_GROUPS[1];
-  const g3 = QUESTION_GROUPS[2];
-  const g4 = QUESTION_GROUPS[3];
-  const g5 = QUESTION_GROUPS[4];
-
   const g1Qs = getQuestionsByGroup(1);
   const g2Qs = getQuestionsByGroup(2);
-  const g3Qs = getQuestionsByGroup(3);
-  const g4Qs = getQuestionsByGroup(4);
-  const g5Qs = getQuestionsByGroup(5);
 
   const branchDisplayUpper = (s?.partyCell || settings.branchName || 'CHI BỘ 1').toUpperCase();
   const branchShortLabel = s?.partyCell
@@ -485,23 +347,268 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
       ? ((s.correctCount / TOTAL_QUESTIONS) * 100).toFixed(1)
       : '............';
 
-  const hasEssay = Boolean(s?.practiceReflection?.trim());
-  const essayPlan = useMemo(
-    () => (s && hasEssay ? buildEssayPlan(s) : null),
-    [s, hasEssay]
-  );
+  const rawEssayParas = useMemo<EssayParagraph[]>(() => {
+    if (!s?.practiceReflection?.trim()) return [];
+    return s.practiceReflection
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0)
+      .map((line) => ({
+        text: line,
+        isHeading: isLikelySubheading(line),
+      }));
+  }, [s?.practiceReflection]);
 
-  // Compute exact dynamic total pages
-  const extraEssayPageCount = essayPlan
-    ? essayPlan.continuationPages.length + (essayPlan.muc3OnSeparatePage ? 1 : 0)
-    : 1; // Blank template has 1 page (Trang 4) for dotted lines + Mục III + Signature
+  const hasEssay = rawEssayParas.length > 0;
+  const measureHostRef = useRef<HTMLDivElement | null>(null);
+  const [measuredPlan, setMeasuredPlan] = useState<EssayPagePlan | null>(null);
 
-  // Pages: 1 (Phần 1) + 2 (Bảng 1,2) + 3 (Bảng 3,4,5 + start of II) + extraEssayPageCount + 1 (Phần 3)
+  useLayoutEffect(() => {
+    if (!hasEssay) {
+      setMeasuredPlan(null);
+      return;
+    }
+
+    const computeLayout = () => {
+      const host = measureHostRef.current;
+      if (!host) return;
+      const rootWrapper = host.parentElement;
+      const ruler = rootWrapper?.querySelector<HTMLElement>('[data-measure-ruler="true"]');
+      const p3TopEl = host.querySelector<HTMLElement>('[data-m-p3top="true"]');
+      const muc3El = host.querySelector<HTMLElement>('[data-m-muc3="true"]');
+      const probeEl = host.querySelector<HTMLElement>('[data-m-probe="true"]');
+
+      if (!ruler || !p3TopEl || !muc3El || !probeEl) return;
+
+      // Exact live browser height of 257mm printable box minus a crisp 10px breathing cushion
+      const usablePx = ruler.getBoundingClientRect().height;
+      if (usablePx <= 100) return;
+      const safePagePx = usablePx - 10;
+
+      const p3TopPx = measureOuterHeight(p3TopEl);
+      const muc3Px = measureOuterHeight(muc3El);
+      const p3AvailPx = Math.max(0, safePagePx - p3TopPx);
+
+      const measurePara = (p: EssayParagraph, isFirstOnPage: boolean): number => {
+        probeEl.style.textAlign = p.isHeading ? 'left' : 'justify';
+        probeEl.style.textIndent = p.isHeading || p.isContinuation ? '0' : '10mm';
+        probeEl.style.fontWeight = p.isHeading ? '700' : '400';
+        probeEl.style.fontSize = '12pt';
+        probeEl.style.lineHeight = '1.38';
+        probeEl.style.marginTop = p.isHeading && !isFirstOnPage ? '8px' : '0';
+        probeEl.style.marginBottom = p.isHeading ? '3px' : '5px';
+        probeEl.textContent = p.text.replace(/\*\*/g, '');
+        return measureOuterHeight(probeEl);
+      };
+
+      const splitParaToFitPx = (
+        para: EssayParagraph,
+        availPx: number
+      ): [EssayParagraph | null, EssayParagraph | null] => {
+        if (para.isHeading || availPx < 36) return [null, para];
+
+        // 1. Try clean sentence/clause splitting first (. ! ? ;)
+        const sentences = splitIntoSentences(para.text);
+        if (sentences.length > 1) {
+          const fitCount = findFittingPrefixCount(
+            probeEl,
+            sentences,
+            Boolean(para.isContinuation),
+            availPx
+          );
+          if (fitCount > 0 && fitCount < sentences.length) {
+            return [
+              {
+                text: sentences.slice(0, fitCount).join(' '),
+                isHeading: false,
+                isContinuation: para.isContinuation,
+              },
+              {
+                text: sentences.slice(fitCount).join(' '),
+                isHeading: false,
+                isContinuation: true,
+              },
+            ];
+          }
+          // If even sentence 1 doesn't fit whole, fall through to balanced word split ONLY if room >= 56px
+          if (fitCount === 0 && availPx < 56) {
+            return [null, para];
+          }
+        }
+
+        // 2. Fallback: balanced word splitting (keeps **bold** pairs intact) so page fills evenly
+        const words = splitWordsBalanced(para.text);
+        if (words.length <= 4) return [null, para];
+        const fitWords = findFittingPrefixCount(
+          probeEl,
+          words,
+          Boolean(para.isContinuation),
+          availPx
+        );
+        if (fitWords < 5 || fitWords >= words.length) return [null, para];
+        return [
+          {
+            text: words.slice(0, fitWords).join(' '),
+            isHeading: false,
+            isContinuation: para.isContinuation,
+          },
+          {
+            text: words.slice(fitWords).join(' '),
+            isHeading: false,
+            isContinuation: true,
+          },
+        ];
+      };
+
+      const queue: EssayParagraph[] = rawEssayParas.map((p) => ({ ...p }));
+
+      // ---- Pack Page 3 (under Bảng 3, 4, 5 + Heading II) ----
+      const page3Paras: EssayParagraph[] = [];
+      let usedP3 = 0;
+
+      while (queue.length > 0) {
+        const next = queue[0];
+        const remaining = p3AvailPx - usedP3;
+        if (remaining < 24) break;
+
+        const needed = measurePara(next, page3Paras.length === 0);
+
+        // Keep subheading glued to at least ~2 lines of following paragraph
+        if (next.isHeading && remaining < needed + 52) {
+          break;
+        }
+
+        if (needed <= remaining) {
+          page3Paras.push(queue.shift()!);
+          usedP3 += needed;
+        } else {
+          const [head, tail] = splitParaToFitPx(next, remaining);
+          if (head && tail) {
+            page3Paras.push(head);
+            queue[0] = tail;
+          }
+          break;
+        }
+      }
+
+      // Never end page 3 on a dangling subheading
+      if (page3Paras.length > 0 && page3Paras[page3Paras.length - 1].isHeading) {
+        queue.unshift(page3Paras.pop()!);
+      }
+
+      // ---- Pack Continuation Pages (Page 4, 5, ...) ----
+      const continuationPages: EssayParagraph[][] = [];
+      let current: EssayParagraph[] = [];
+      let used = 0;
+
+      const flush = () => {
+        if (current.length > 0) {
+          continuationPages.push(current);
+          current = [];
+          used = 0;
+        }
+      };
+
+      while (queue.length > 0) {
+        const next = queue[0];
+        const remaining = safePagePx - used;
+        const needed = measurePara(next, current.length === 0);
+
+        // Keep subheading glued to at least ~2 lines of following paragraph
+        if (next.isHeading && current.length > 0 && remaining < needed + 54) {
+          flush();
+          continue;
+        }
+
+        if (needed <= remaining) {
+          current.push(queue.shift()!);
+          used += needed;
+        } else {
+          const [head, tail] = splitParaToFitPx(next, remaining);
+          if (head && tail) {
+            current.push(head);
+            queue[0] = tail;
+            flush();
+          } else if (current.length === 0) {
+            // Failsafe: never infinite-loop on an extraordinary token
+            current.push(queue.shift()!);
+            flush();
+          } else {
+            flush();
+          }
+        }
+      }
+
+      if (current.length > 0) {
+        continuationPages.push(current);
+      }
+
+      // ---- Decide whether Mục III + Signature fits cleanly at bottom of last continuation page ----
+      let muc3OnSeparatePage = false;
+      if (continuationPages.length === 0) {
+        muc3OnSeparatePage = true;
+      } else {
+        const lastPage = continuationPages[continuationPages.length - 1];
+        const lastUsedPx = lastPage.reduce(
+          (sum, p, idx) => sum + measurePara(p, idx === 0),
+          0
+        );
+        if (lastUsedPx + muc3Px > safePagePx) {
+          muc3OnSeparatePage = true;
+        }
+      }
+
+      // Clear probe text
+      probeEl.textContent = '';
+
+      setMeasuredPlan({
+        page3Paras,
+        continuationPages,
+        muc3OnSeparatePage,
+      });
+    };
+
+    computeLayout();
+
+    // Re-measure cleanly once web fonts finish loading
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) computeLayout();
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [hasEssay, rawEssayParas, s]);
+
+  const activePlan = hasEssay ? measuredPlan : null;
+
+  const extraEssayPageCount = hasEssay
+    ? activePlan
+      ? activePlan.continuationPages.length + (activePlan.muc3OnSeparatePage ? 1 : 0)
+      : 1
+    : 1;
+
   const totalPages = 3 + extraEssayPageCount + 1;
   const part3PageNum = totalPages;
 
   return (
     <div>
+      {/* Off-screen DOM measurer using exact browser font metrics */}
+      {hasEssay && (
+        <MeasureHost hostRef={measureHostRef}>
+          <div data-m-p3top="true" style={{ display: 'flow-root' }}>
+            <QuizTablesPage3Content submission={s} />
+          </div>
+          <div data-m-muc3="true" style={{ display: 'flow-root' }}>
+            <Muc3AndSignature submission={s} />
+          </div>
+          <p data-m-probe="true" style={{ margin: 0 }} />
+        </MeasureHost>
+      )}
+
       {/* =================== TRANG 1: THÔNG TIN CHUNG =================== */}
       <SheetFrame page={1} total={totalPages} label="Phiếu đánh giá · Phần 1">
         <div className="doc-header-grid">
@@ -669,7 +776,9 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
         </p>
 
         <div className="doc-keep-together" style={{ marginBottom: '11px' }}>
-          <div style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '3px', paddingLeft: '6mm' }}>
+          <div
+            style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '3px', paddingLeft: '6mm' }}
+          >
             Bảng số 1
           </div>
           <table style={{ fontSize: '11pt', lineHeight: 1.24 }}>
@@ -690,7 +799,9 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
         </div>
 
         <div className="doc-keep-together">
-          <div style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '3px', paddingLeft: '6mm' }}>
+          <div
+            style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '3px', paddingLeft: '6mm' }}
+          >
             Bảng số 2
           </div>
           <table style={{ fontSize: '11pt', lineHeight: 1.24 }}>
@@ -713,121 +824,67 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
 
       {/* =================== TRANG 3: BẢNG 3, 4, 5 & MỞ ĐẦU MỤC II =================== */}
       <SheetFrame page={3} total={totalPages} label="Phiếu đánh giá · Bảng 3, 4, 5 & Mục II">
-        <div className="doc-keep-together" style={{ marginBottom: '8px' }}>
-          <div style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '2px', paddingLeft: '6mm' }}>
-            Bảng số 3
-          </div>
-          <table style={{ fontSize: '11pt', lineHeight: 1.22 }}>
-            <AnswerTableColGroup />
-            <thead>
-              <tr>
-                <th colSpan={4} style={{ textAlign: 'center', fontWeight: 700, padding: '4px 7px' }}>
-                  {g3.tableTitle}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {g3Qs.map((q) => (
-                <AnswerRow key={q.id} label={`Câu ${q.number}`} chosen={s?.answers?.[q.id]} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <QuizTablesPage3Content submission={s} />
 
-        <div className="doc-keep-together" style={{ marginBottom: '8px' }}>
-          <div style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '2px', paddingLeft: '6mm' }}>
-            Bảng số 4
-          </div>
-          <table style={{ fontSize: '11pt', lineHeight: 1.22 }}>
-            <AnswerTableColGroup />
-            <thead>
-              <tr>
-                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 7px' }}>
-                  {g4.tableTitle}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {g4Qs.map((q) => (
-                <AnswerRow key={q.id} label={`Câu ${q.number}`} chosen={s?.answers?.[q.id]} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="doc-keep-together" style={{ marginBottom: '10px' }}>
-          <div style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '2px', paddingLeft: '6mm' }}>
-            Bảng số 5
-          </div>
-          <table style={{ fontSize: '11pt', lineHeight: 1.22 }}>
-            <AnswerTableColGroup />
-            <thead>
-              <tr>
-                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 7px' }}>
-                  {g5.tableTitle}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {g5Qs.map((q) => (
-                <AnswerRow key={q.id} label={`Câu ${q.number}`} chosen={s?.answers?.[q.id]} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div style={{ fontWeight: 700, fontSize: '12pt', lineHeight: 1.32, marginBottom: '5px' }}>
-          II. LIÊN HỆ, CỤ THỂ HÓA VÀ VẬN DỤNG NỘI DUNG ĐÃ HỌC VÀO VỊ TRÍ VIỆC LÀM, CHỨC TRÁCH,
-          NHIỆM VỤ CỦA BẢN THÂN
-        </div>
-
-        {essayPlan ? (
-          essayPlan.page3Paras.length > 0 ? (
-            renderEssayParagraphs(essayPlan.page3Paras)
-          ) : (
-            <div style={{ fontStyle: 'italic', fontSize: '11.5pt', color: '#444' }}>
-              (Trình bày tiếp ở trang 4)
-            </div>
-          )
+        {hasEssay ? (
+          activePlan ? (
+            activePlan.page3Paras.length > 0 ? (
+              renderEssayParagraphs(activePlan.page3Paras)
+            ) : (
+              <div style={{ fontStyle: 'italic', fontSize: '11.5pt', color: '#444' }}>
+                (Trình bày tiếp ở trang 4)
+              </div>
+            )
+          ) : null
         ) : (
           <DottedLines count={4} />
         )}
       </SheetFrame>
 
       {/* =================== TRANG 4..N-1: TIẾP MỤC II, MỤC III & CHỮ KÝ =================== */}
-      {essayPlan ? (
-        <>
-          {essayPlan.continuationPages.map((paras, idx) => {
-            const pageNum = 4 + idx;
-            const isLastContinuation = idx === essayPlan.continuationPages.length - 1;
-            const showMuc3Here = isLastContinuation && !essayPlan.muc3OnSeparatePage;
-            return (
-              <SheetFrame
-                key={`essay-${pageNum}`}
-                page={pageNum}
-                total={totalPages}
-                label={
-                  showMuc3Here
-                    ? 'Phiếu đánh giá · Mục II (tiếp), Mục III & Chữ ký'
-                    : 'Phiếu đánh giá · Mục II (tiếp)'
-                }
-              >
-                {renderEssayParagraphs(paras)}
-                {showMuc3Here && <Muc3AndSignature submission={s} />}
-              </SheetFrame>
-            );
-          })}
+      {hasEssay ? (
+        activePlan ? (
+          <>
+            {activePlan.continuationPages.map((paras, idx) => {
+              const pageNum = 4 + idx;
+              const isLastContinuation = idx === activePlan.continuationPages.length - 1;
+              const showMuc3Here = isLastContinuation && !activePlan.muc3OnSeparatePage;
+              return (
+                <SheetFrame
+                  key={`essay-${pageNum}`}
+                  page={pageNum}
+                  total={totalPages}
+                  label={
+                    showMuc3Here
+                      ? 'Phiếu đánh giá · Mục II (tiếp), Mục III & Chữ ký'
+                      : 'Phiếu đánh giá · Mục II (tiếp)'
+                  }
+                >
+                  {renderEssayParagraphs(paras)}
+                  {showMuc3Here && <Muc3AndSignature submission={s} />}
+                </SheetFrame>
+              );
+            })}
 
-          {essayPlan.muc3OnSeparatePage && (
-            <SheetFrame
-              page={4 + essayPlan.continuationPages.length}
-              total={totalPages}
-              label="Phiếu đánh giá · Mục III & Chữ ký"
-            >
-              <Muc3AndSignature submission={s} />
-            </SheetFrame>
-          )}
-        </>
+            {activePlan.muc3OnSeparatePage && (
+              <SheetFrame
+                page={4 + activePlan.continuationPages.length}
+                total={totalPages}
+                label="Phiếu đánh giá · Mục III & Chữ ký"
+              >
+                <Muc3AndSignature submission={s} />
+              </SheetFrame>
+            )}
+          </>
+        ) : (
+          <SheetFrame
+            page={4}
+            total={totalPages}
+            label="Phiếu đánh giá · Mục II (tiếp), Mục III & Chữ ký"
+          >
+            <Muc3AndSignature submission={s} />
+          </SheetFrame>
+        )
       ) : (
         <SheetFrame
           page={4}

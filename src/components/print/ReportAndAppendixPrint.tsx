@@ -1,37 +1,17 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import { QUESTION_GROUPS } from '../../data/questions';
 import { AggregatedReport } from '../../lib/stats';
 import { ReportSettings } from '../../types';
+import {
+  MeasureHost,
+  measureOuterHeight,
+  renderFormattedInline,
+  SheetFrame,
+} from './printUtils';
 
 interface ReportAndAppendixPrintProps {
   report: AggregatedReport;
   settings: ReportSettings;
-}
-
-function SheetFrame({
-  page,
-  total,
-  label,
-  children,
-}: {
-  page: number;
-  total: number;
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="doc-sheet-item">
-      <div className="doc-sheet-label no-print">
-        <span>{label}</span>
-        <span>
-          Trang {page} / {total} · Khổ A4
-        </span>
-      </div>
-      <section className="doc-sheet">
-        {page > 1 && <div className="doc-page-num">{page}</div>}
-        <div className="doc-sheet-body">{children}</div>
-      </section>
-    </div>
-  );
 }
 
 export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPrintProps) {
@@ -97,37 +77,152 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
     .split('\n')
     .filter((l) => l.trim().length > 0);
 
-  const countTextLines = (val: string | undefined, charsPerLine = 74): number => {
-    const trimmed = (val || '').trim();
-    if (!trimmed) return 2;
-    return trimmed
-      .split('\n')
-      .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.trim().length / charsPerLine)), 0);
-  };
+  const partIIBlock = (
+    <div>
+      <div style={{ fontWeight: 700, fontSize: '12pt', marginBottom: '5px' }}>
+        II- KẾT QUẢ KIỂM TRA NHẬN THỨC, LIÊN HỆ, VẬN DỤNG VÀ TUYÊN TRUYỀN
+      </div>
 
-  const narrativeLines =
-    countTextLines(settings.propagandaSummary, 74) +
-    countTextLines(settings.achievements, 74) +
-    countTextLines(settings.limitations, 74) +
-    countTextLines(settings.recommendations, 74);
+      <div
+        style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '4px', paddingLeft: '6mm' }}
+      >
+        1. Kết quả kiểm tra trắc nghiệm
+      </div>
+      <table style={{ fontSize: '11.2pt', lineHeight: 1.2, marginBottom: '10px' }}>
+        <colgroup>
+          <col style={{ width: '9%' }} />
+          <col style={{ width: '44%' }} />
+          <col style={{ width: '13%' }} />
+          <col style={{ width: '17%' }} />
+          <col style={{ width: '17%' }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th style={{ padding: '3.5px 4px' }}>STT</th>
+            <th style={{ padding: '3.5px 6px' }}>Nhóm văn bản</th>
+            <th style={{ padding: '3.5px 4px' }}>
+              Số câu
+              <br />
+              hỏi
+            </th>
+            <th style={{ padding: '3.5px 4px' }}>
+              Số lượt
+              <br />
+              trả lời đúng
+            </th>
+            <th style={{ padding: '3.5px 4px' }}>
+              Tỷ lệ đúng
+              <br />
+              (%)
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {report.groupSummaries.map((g, idx) => (
+            <tr key={g.groupId}>
+              <td style={{ textAlign: 'center' }}>{idx + 1}</td>
+              <td style={{ paddingLeft: '6px' }}>{g.shortTitle}</td>
+              {numCell(g.questionCount)}
+              {numCell(g.correctResponses)}
+              <td style={{ textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
+                {g.percentCorrect.toFixed(1)}%
+              </td>
+            </tr>
+          ))}
+          <tr>
+            <td colSpan={2} style={{ textAlign: 'center', fontWeight: 700 }}>
+              Tổng cộng
+            </td>
+            <td style={{ textAlign: 'center', fontWeight: 700 }}>{report.totalQuizQuestions}</td>
+            <td style={{ textAlign: 'center', fontWeight: 700 }}>{report.totalQuizCorrect}</td>
+            <td style={{ textAlign: 'center', fontWeight: 700 }}>
+              {report.overallQuizPercent.toFixed(1)}%
+            </td>
+          </tr>
+        </tbody>
+      </table>
 
-  const splitPartIII = narrativeLines > 10 || recipientsLines.length > 4;
-  const totalPages = splitPartIII ? 5 : 4;
-  const appendixPage1 = splitPartIII ? 4 : 3;
-  const appendixPage2 = splitPartIII ? 5 : 4;
+      <div
+        style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '4px', paddingLeft: '6mm' }}
+      >
+        2. Kết quả liên hệ, vận dụng và tham gia tuyên truyền
+      </div>
+      <table style={{ fontSize: '11.2pt', lineHeight: 1.2, marginBottom: '8px' }}>
+        <colgroup>
+          <col style={{ width: '9%' }} />
+          <col style={{ width: '71%' }} />
+          <col style={{ width: '20%' }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th style={{ padding: '3.5px 4px' }}>STT</th>
+            <th style={{ padding: '3.5px 6px' }}>Nội dung</th>
+            <th style={{ padding: '3.5px 4px' }}>
+              Số lượng
+              <br />
+              (người)
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style={{ textAlign: 'center' }}>1</td>
+            <td style={{ paddingLeft: '6px' }}>Liên hệ, vận dụng sát với chức trách, nhiệm vụ</td>
+            {numCell(report.reflectionRelevantCount)}
+          </tr>
+          <tr>
+            <td style={{ textAlign: 'center' }}>2</td>
+            <td style={{ paddingLeft: '6px' }}>
+              Liên hệ, vận dụng chưa sát hoặc chưa thực hiện
+            </td>
+            {numCell(report.reflectionNotRelevantCount)}
+          </tr>
+          <tr>
+            <td style={{ textAlign: 'center' }}>3</td>
+            <td style={{ paddingLeft: '6px' }}>Đã tham gia tuyên truyền, có minh chứng</td>
+            {numCell(report.propagandaYesCount)}
+          </tr>
+          <tr>
+            <td style={{ textAlign: 'center' }}>4</td>
+            <td style={{ paddingLeft: '6px' }}>
+              Chưa tham gia tuyên truyền hoặc chưa có minh chứng
+            </td>
+            {numCell(report.propagandaNoCount)}
+          </tr>
+        </tbody>
+      </table>
+
+      <div style={{ marginBottom: '10px', fontSize: '11.5pt', lineHeight: 1.38 }}>
+        {settings.propagandaSummary ? (
+          <p style={{ textAlign: 'justify', textIndent: '10mm' }}>
+            Khái quát hình thức, đối tượng và kết quả tuyên truyền:{' '}
+            {renderFormattedInline(settings.propagandaSummary)}
+          </p>
+        ) : (
+          <div>
+            <div style={{ textIndent: '10mm' }}>
+              Khái quát hình thức, đối tượng và kết quả tuyên truyền:
+            </div>
+            <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
+            <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
 
   const partIIIBlock = (
-    <>
-      <div style={{ fontWeight: 700, fontSize: '12pt', marginBottom: '6px' }}>
+    <div>
+      <div style={{ fontWeight: 700, fontSize: '12pt', marginBottom: '5px' }}>
         III- ĐÁNH GIÁ CHUNG
       </div>
 
-      <div style={{ fontSize: '11.5pt', lineHeight: 1.4, textAlign: 'justify' }}>
-        <div style={{ paddingLeft: '6mm', marginBottom: '8px' }}>
+      <div style={{ fontSize: '11.2pt', lineHeight: 1.36, textAlign: 'justify' }}>
+        <div style={{ paddingLeft: '6mm', marginBottom: '7px' }}>
           <div style={{ fontWeight: 700 }}>1. Kết quả đạt được:</div>
           {settings.achievements ? (
             <div style={{ whiteSpace: 'pre-wrap', textIndent: '8mm' }}>
-              {settings.achievements}
+              {renderFormattedInline(settings.achievements)}
             </div>
           ) : (
             <div>
@@ -137,13 +232,13 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
           )}
         </div>
 
-        <div style={{ paddingLeft: '6mm', marginBottom: '8px' }}>
+        <div style={{ paddingLeft: '6mm', marginBottom: '7px' }}>
           <div style={{ fontWeight: 700 }}>
             2. Hạn chế, khó khăn, vướng mắc; nguyên nhân chưa hoàn thành:
           </div>
           {settings.limitations ? (
             <div style={{ whiteSpace: 'pre-wrap', textIndent: '8mm' }}>
-              {settings.limitations}
+              {renderFormattedInline(settings.limitations)}
             </div>
           ) : (
             <div>
@@ -153,11 +248,11 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
           )}
         </div>
 
-        <div style={{ paddingLeft: '6mm', marginBottom: '12px' }}>
+        <div style={{ paddingLeft: '6mm', marginBottom: '10px' }}>
           <div style={{ fontWeight: 700 }}>3. Kiến nghị, đề xuất (nếu có):</div>
           {settings.recommendations ? (
             <div style={{ whiteSpace: 'pre-wrap', textIndent: '8mm' }}>
-              {settings.recommendations}
+              {renderFormattedInline(settings.recommendations)}
             </div>
           ) : (
             <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
@@ -165,7 +260,7 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
         </div>
       </div>
 
-      <p style={{ textIndent: '10mm', fontSize: '11.5pt', marginBottom: '14px' }}>
+      <p style={{ textIndent: '10mm', fontSize: '11.2pt', marginBottom: '12px' }}>
         Trên đây là Báo cáo kết quả thực hiện của {settings.reportAuthorLabel}.
       </p>
 
@@ -177,7 +272,7 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
           alignItems: 'start',
         }}
       >
-        <div style={{ fontSize: '11pt', lineHeight: 1.4 }}>
+        <div style={{ fontSize: '11pt', lineHeight: 1.38 }}>
           <div style={{ fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: '2px' }}>
             Nơi nhận:
           </div>
@@ -192,11 +287,49 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
           <div style={{ fontWeight: 700 }}>{settings.secretaryName || ''}</div>
         </div>
       </div>
-    </>
+    </div>
   );
+
+  // Measure real rendered heights of Part II & Part III to avoid unnecessary split OR clipping
+  const measureHostRef = useRef<HTMLDivElement | null>(null);
+  const [splitPartIII, setSplitPartIII] = useState(false);
+
+  useLayoutEffect(() => {
+    const checkFit = () => {
+      const host = measureHostRef.current;
+      if (!host) return;
+      const ruler = host.parentElement?.querySelector<HTMLElement>('[data-measure-ruler="true"]');
+      const p2 = host.querySelector<HTMLElement>('[data-m-r-part2="true"]');
+      const p3 = host.querySelector<HTMLElement>('[data-m-r-part3="true"]');
+      if (!ruler || !p2 || !p3) return;
+      const safePagePx = ruler.getBoundingClientRect().height - 10;
+      const combined = measureOuterHeight(p2) + measureOuterHeight(p3);
+      setSplitPartIII(combined > safePagePx);
+    };
+    checkFit();
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) checkFit();
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [settings, report]);
+
+  const totalPages = splitPartIII ? 5 : 4;
+  const appendixPage1 = splitPartIII ? 4 : 3;
+  const appendixPage2 = splitPartIII ? 5 : 4;
 
   return (
     <div>
+      {/* Off-screen exact DOM measurer */}
+      <MeasureHost hostRef={measureHostRef}>
+        <div data-m-r-part2="true" style={{ display: 'flow-root' }}>{partIIBlock}</div>
+        <div data-m-r-part3="true" style={{ display: 'flow-root' }}>{partIIIBlock}</div>
+      </MeasureHost>
+
       {/* =================== TRANG 1: BÁO CÁO (MỤC I) =================== */}
       <SheetFrame page={1} total={totalPages} label="Báo cáo kết quả · Mục I">
         <div className="doc-header-grid">
@@ -400,158 +533,20 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
         </p>
       </SheetFrame>
 
-      {/* =================== TRANG 2: BÁO CÁO (MỤC II & TÙY CHỌN MỤC III) =================== */}
+      {/* =================== TRANG 2: MỤC II (+ MỤC III NẾU VỪA) =================== */}
       <SheetFrame
         page={2}
         total={totalPages}
         label={
-          splitPartIII
-            ? 'Báo cáo kết quả · Mục II'
-            : 'Báo cáo kết quả · Mục II, III & Chữ ký'
+          splitPartIII ? 'Báo cáo kết quả · Mục II' : 'Báo cáo kết quả · Mục II, III & Chữ ký'
         }
       >
-        <div style={{ fontWeight: 700, fontSize: '12pt', marginBottom: '5px' }}>
-          II- KẾT QUẢ KIỂM TRA NHẬN THỨC, LIÊN HỆ, VẬN DỤNG VÀ TUYÊN TRUYỀN
-        </div>
-
-        <div
-          style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '4px', paddingLeft: '6mm' }}
-        >
-          1. Kết quả kiểm tra trắc nghiệm
-        </div>
-        <table style={{ fontSize: '11.2pt', lineHeight: 1.2, marginBottom: '10px' }}>
-          <colgroup>
-            <col style={{ width: '9%' }} />
-            <col style={{ width: '44%' }} />
-            <col style={{ width: '13%' }} />
-            <col style={{ width: '17%' }} />
-            <col style={{ width: '17%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th style={{ padding: '3.5px 4px' }}>STT</th>
-              <th style={{ padding: '3.5px 6px' }}>Nhóm văn bản</th>
-              <th style={{ padding: '3.5px 4px' }}>
-                Số câu
-                <br />
-                hỏi
-              </th>
-              <th style={{ padding: '3.5px 4px' }}>
-                Số lượt
-                <br />
-                trả lời đúng
-              </th>
-              <th style={{ padding: '3.5px 4px' }}>
-                Tỷ lệ đúng
-                <br />
-                (%)
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {report.groupSummaries.map((g, idx) => (
-              <tr key={g.groupId}>
-                <td style={{ textAlign: 'center' }}>{idx + 1}</td>
-                <td style={{ paddingLeft: '6px' }}>{g.shortTitle}</td>
-                {numCell(g.questionCount)}
-                {numCell(g.correctResponses)}
-                <td style={{ textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
-                  {g.percentCorrect.toFixed(1)}%
-                </td>
-              </tr>
-            ))}
-            <tr>
-              <td colSpan={2} style={{ textAlign: 'center', fontWeight: 700 }}>
-                Tổng cộng
-              </td>
-              <td style={{ textAlign: 'center', fontWeight: 700 }}>
-                {report.totalQuizQuestions}
-              </td>
-              <td style={{ textAlign: 'center', fontWeight: 700 }}>
-                {report.totalQuizCorrect}
-              </td>
-              <td style={{ textAlign: 'center', fontWeight: 700 }}>
-                {report.overallQuizPercent.toFixed(1)}%
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        <div
-          style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '4px', paddingLeft: '6mm' }}
-        >
-          2. Kết quả liên hệ, vận dụng và tham gia tuyên truyền
-        </div>
-        <table style={{ fontSize: '11.2pt', lineHeight: 1.2, marginBottom: '8px' }}>
-          <colgroup>
-            <col style={{ width: '9%' }} />
-            <col style={{ width: '71%' }} />
-            <col style={{ width: '20%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th style={{ padding: '3.5px 4px' }}>STT</th>
-              <th style={{ padding: '3.5px 6px' }}>Nội dung</th>
-              <th style={{ padding: '3.5px 4px' }}>
-                Số lượng
-                <br />
-                (người)
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td style={{ textAlign: 'center' }}>1</td>
-              <td style={{ paddingLeft: '6px' }}>Liên hệ, vận dụng sát với chức trách, nhiệm vụ</td>
-              {numCell(report.reflectionRelevantCount)}
-            </tr>
-            <tr>
-              <td style={{ textAlign: 'center' }}>2</td>
-              <td style={{ paddingLeft: '6px' }}>
-                Liên hệ, vận dụng chưa sát hoặc chưa thực hiện
-              </td>
-              {numCell(report.reflectionNotRelevantCount)}
-            </tr>
-            <tr>
-              <td style={{ textAlign: 'center' }}>3</td>
-              <td style={{ paddingLeft: '6px' }}>Đã tham gia tuyên truyền, có minh chứng</td>
-              {numCell(report.propagandaYesCount)}
-            </tr>
-            <tr>
-              <td style={{ textAlign: 'center' }}>4</td>
-              <td style={{ paddingLeft: '6px' }}>
-                Chưa tham gia tuyên truyền hoặc chưa có minh chứng
-              </td>
-              {numCell(report.propagandaNoCount)}
-            </tr>
-          </tbody>
-        </table>
-
-        <div style={{ marginBottom: '12px', fontSize: '11.5pt', lineHeight: 1.38 }}>
-          {settings.propagandaSummary ? (
-            <p style={{ textAlign: 'justify', textIndent: '10mm' }}>
-              Khái quát hình thức, đối tượng và kết quả tuyên truyền: {settings.propagandaSummary}
-            </p>
-          ) : (
-            <div>
-              <div style={{ textIndent: '10mm' }}>
-                Khái quát hình thức, đối tượng và kết quả tuyên truyền:
-              </div>
-              <div className="doc-dotted-line" />
-              <div className="doc-dotted-line" />
-            </div>
-          )}
-        </div>
-
+        {partIIBlock}
         {!splitPartIII && partIIIBlock}
       </SheetFrame>
 
       {splitPartIII && (
-        <SheetFrame
-          page={3}
-          total={totalPages}
-          label="Báo cáo kết quả · Mục III & Chữ ký"
-        >
+        <SheetFrame page={3} total={totalPages} label="Báo cáo kết quả · Mục III & Chữ ký">
           {partIIIBlock}
         </SheetFrame>
       )}
