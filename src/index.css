@@ -23,20 +23,20 @@
  * Vietnamese Party/Administrative Standard (HD 36-HD/VPTW & ND 30/2020/ND-CP):
  * - Paper: A4 portrait (210mm x 297mm)
  * - Font: Times New Roman, regular upright, Unicode
- * - Margins: top 20mm, right 15mm, bottom 18mm, left 30mm (binding margin)
- *   -> Usable printable box: 165mm x 259mm
+ * - Margins: top 20mm, right 15mm, bottom 20mm, left 30mm (binding margin)
+ *   -> Usable printable box: 165mm x 257mm
  * - Page number: Arabic numeral, centered at top margin (9mm from top edge), omitted on page 1
  */
 .doc-preview-desk {
   background-color: #e5e0d7;
   border-radius: 10px;
-  padding: 28px 20px 36px;
+  padding: 28px 20px 40px;
   box-shadow: inset 0 1px 4px rgba(28, 25, 23, 0.1);
 }
 
 .doc-sheet-item {
   width: 210mm;
-  margin: 0 auto 36px auto;
+  margin: 0 auto 40px auto;
 }
 
 .doc-sheet-item:last-child {
@@ -64,7 +64,7 @@
   background-color: #ffffff;
   width: 210mm;
   height: 297mm;
-  padding: 20mm 15mm 18mm 30mm;
+  padding: 20mm 15mm 20mm 30mm;
   margin: 0 auto;
   border: 1px solid #c8c1b4;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
@@ -291,7 +291,7 @@
     margin: 0 !important;
     width: 210mm !important;
     height: 296mm !important;
-    padding: 20mm 15mm 18mm 30mm !important;
+    padding: 20mm 15mm 20mm 30mm !important;
     overflow: hidden !important;
   }
 }

@@ -97,10 +97,108 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
     .split('\n')
     .filter((l) => l.trim().length > 0);
 
+  const countTextLines = (val: string | undefined, charsPerLine = 74): number => {
+    const trimmed = (val || '').trim();
+    if (!trimmed) return 2;
+    return trimmed
+      .split('\n')
+      .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.trim().length / charsPerLine)), 0);
+  };
+
+  const narrativeLines =
+    countTextLines(settings.propagandaSummary, 74) +
+    countTextLines(settings.achievements, 74) +
+    countTextLines(settings.limitations, 74) +
+    countTextLines(settings.recommendations, 74);
+
+  const splitPartIII = narrativeLines > 10 || recipientsLines.length > 4;
+  const totalPages = splitPartIII ? 5 : 4;
+  const appendixPage1 = splitPartIII ? 4 : 3;
+  const appendixPage2 = splitPartIII ? 5 : 4;
+
+  const partIIIBlock = (
+    <>
+      <div style={{ fontWeight: 700, fontSize: '12pt', marginBottom: '6px' }}>
+        III- ĐÁNH GIÁ CHUNG
+      </div>
+
+      <div style={{ fontSize: '11.5pt', lineHeight: 1.4, textAlign: 'justify' }}>
+        <div style={{ paddingLeft: '6mm', marginBottom: '8px' }}>
+          <div style={{ fontWeight: 700 }}>1. Kết quả đạt được:</div>
+          {settings.achievements ? (
+            <div style={{ whiteSpace: 'pre-wrap', textIndent: '8mm' }}>
+              {settings.achievements}
+            </div>
+          ) : (
+            <div>
+              <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
+              <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
+            </div>
+          )}
+        </div>
+
+        <div style={{ paddingLeft: '6mm', marginBottom: '8px' }}>
+          <div style={{ fontWeight: 700 }}>
+            2. Hạn chế, khó khăn, vướng mắc; nguyên nhân chưa hoàn thành:
+          </div>
+          {settings.limitations ? (
+            <div style={{ whiteSpace: 'pre-wrap', textIndent: '8mm' }}>
+              {settings.limitations}
+            </div>
+          ) : (
+            <div>
+              <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
+              <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
+            </div>
+          )}
+        </div>
+
+        <div style={{ paddingLeft: '6mm', marginBottom: '12px' }}>
+          <div style={{ fontWeight: 700 }}>3. Kiến nghị, đề xuất (nếu có):</div>
+          {settings.recommendations ? (
+            <div style={{ whiteSpace: 'pre-wrap', textIndent: '8mm' }}>
+              {settings.recommendations}
+            </div>
+          ) : (
+            <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
+          )}
+        </div>
+      </div>
+
+      <p style={{ textIndent: '10mm', fontSize: '11.5pt', marginBottom: '14px' }}>
+        Trên đây là Báo cáo kết quả thực hiện của {settings.reportAuthorLabel}.
+      </p>
+
+      <div
+        className="doc-keep-together"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '48% 52%',
+          alignItems: 'start',
+        }}
+      >
+        <div style={{ fontSize: '11pt', lineHeight: 1.4 }}>
+          <div style={{ fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: '2px' }}>
+            Nơi nhận:
+          </div>
+          {recipientsLines.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+        </div>
+        <div style={{ textAlign: 'center', fontSize: '12pt', lineHeight: 1.28 }}>
+          <div style={{ fontWeight: 700 }}>T/M {settings.branchName}</div>
+          <div style={{ fontWeight: 700 }}>BÍ THƯ</div>
+          <div style={{ height: '22mm' }} />
+          <div style={{ fontWeight: 700 }}>{settings.secretaryName || ''}</div>
+        </div>
+      </div>
+    </>
+  );
+
   return (
     <div>
       {/* =================== TRANG 1: BÁO CÁO (MỤC I) =================== */}
-      <SheetFrame page={1} total={4} label="Báo cáo kết quả · Mục I">
+      <SheetFrame page={1} total={totalPages} label="Báo cáo kết quả · Mục I">
         <div className="doc-header-grid">
           <div style={{ fontSize: '11.5pt', lineHeight: 1.28 }}>
             <div>{settings.parentCommitteeName}</div>
@@ -302,8 +400,16 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
         </p>
       </SheetFrame>
 
-      {/* =================== TRANG 2: BÁO CÁO (MỤC II, III & CHỮ KÝ) =================== */}
-      <SheetFrame page={2} total={4} label="Báo cáo kết quả · Mục II, III & Chữ ký">
+      {/* =================== TRANG 2: BÁO CÁO (MỤC II & TÙY CHỌN MỤC III) =================== */}
+      <SheetFrame
+        page={2}
+        total={totalPages}
+        label={
+          splitPartIII
+            ? 'Báo cáo kết quả · Mục II'
+            : 'Báo cáo kết quả · Mục II, III & Chữ ký'
+        }
+      >
         <div style={{ fontWeight: 700, fontSize: '12pt', marginBottom: '5px' }}>
           II- KẾT QUẢ KIỂM TRA NHẬN THỨC, LIÊN HỆ, VẬN DỤNG VÀ TUYÊN TRUYỀN
         </div>
@@ -437,84 +543,21 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
           )}
         </div>
 
-        <div style={{ fontWeight: 700, fontSize: '12pt', marginBottom: '5px' }}>
-          III- ĐÁNH GIÁ CHUNG
-        </div>
-
-        <div style={{ fontSize: '11.2pt', lineHeight: 1.34, textAlign: 'justify' }}>
-          <div style={{ paddingLeft: '6mm', marginBottom: '6px' }}>
-            <div style={{ fontWeight: 700 }}>1. Kết quả đạt được:</div>
-            {settings.achievements ? (
-              <div style={{ whiteSpace: 'pre-wrap', textIndent: '8mm' }}>
-                {settings.achievements}
-              </div>
-            ) : (
-              <div>
-                <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
-                <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
-              </div>
-            )}
-          </div>
-
-          <div style={{ paddingLeft: '6mm', marginBottom: '6px' }}>
-            <div style={{ fontWeight: 700 }}>
-              2. Hạn chế, khó khăn, vướng mắc; nguyên nhân chưa hoàn thành:
-            </div>
-            {settings.limitations ? (
-              <div style={{ whiteSpace: 'pre-wrap', textIndent: '8mm' }}>
-                {settings.limitations}
-              </div>
-            ) : (
-              <div>
-                <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
-                <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
-              </div>
-            )}
-          </div>
-
-          <div style={{ paddingLeft: '6mm', marginBottom: '10px' }}>
-            <div style={{ fontWeight: 700 }}>3. Kiến nghị, đề xuất (nếu có):</div>
-            {settings.recommendations ? (
-              <div style={{ whiteSpace: 'pre-wrap', textIndent: '8mm' }}>
-                {settings.recommendations}
-              </div>
-            ) : (
-              <div className="doc-dotted-line" style={{ height: '6.2mm' }} />
-            )}
-          </div>
-        </div>
-
-        <p style={{ textIndent: '10mm', fontSize: '11.2pt', marginBottom: '10px' }}>
-          Trên đây là Báo cáo kết quả thực hiện của {settings.reportAuthorLabel}.
-        </p>
-
-        <div
-          className="doc-keep-together"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '48% 52%',
-            alignItems: 'start',
-          }}
-        >
-          <div style={{ fontSize: '11pt', lineHeight: 1.38 }}>
-            <div style={{ fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: '2px' }}>
-              Nơi nhận:
-            </div>
-            {recipientsLines.map((line, i) => (
-              <div key={i}>{line}</div>
-            ))}
-          </div>
-          <div style={{ textAlign: 'center', fontSize: '12pt', lineHeight: 1.28 }}>
-            <div style={{ fontWeight: 700 }}>T/M {settings.branchName}</div>
-            <div style={{ fontWeight: 700 }}>BÍ THƯ</div>
-            <div style={{ height: '21mm' }} />
-            <div style={{ fontWeight: 700 }}>{settings.secretaryName || ''}</div>
-          </div>
-        </div>
+        {!splitPartIII && partIIIBlock}
       </SheetFrame>
 
-      {/* =================== TRANG 3: PHỤ LỤC (BẢNG 1, 2, 3) =================== */}
-      <SheetFrame page={3} total={4} label="Phụ lục thống kê · Nhóm 1, 2, 3">
+      {splitPartIII && (
+        <SheetFrame
+          page={3}
+          total={totalPages}
+          label="Báo cáo kết quả · Mục III & Chữ ký"
+        >
+          {partIIIBlock}
+        </SheetFrame>
+      )}
+
+      {/* =================== PHỤ LỤC (BẢNG 1, 2, 3) =================== */}
+      <SheetFrame page={appendixPage1} total={totalPages} label="Phụ lục thống kê · Nhóm 1, 2, 3">
         <div style={{ textAlign: 'center', marginBottom: '8px' }}>
           <div style={{ fontWeight: 700, fontSize: '13pt', lineHeight: 1.25 }}>PHỤ LỤC</div>
           <div style={{ fontWeight: 700, fontSize: '12.5pt', lineHeight: 1.25 }}>
@@ -545,8 +588,8 @@ export function ReportAndAppendixPrint({ report, settings }: ReportAndAppendixPr
         {renderAppendixTable(3)}
       </SheetFrame>
 
-      {/* =================== TRANG 4: PHỤ LỤC (BẢNG 4, 5) =================== */}
-      <SheetFrame page={4} total={4} label="Phụ lục thống kê · Nhóm 4, 5">
+      {/* =================== PHỤ LỤC (BẢNG 4, 5) =================== */}
+      <SheetFrame page={appendixPage2} total={totalPages} label="Phụ lục thống kê · Nhóm 4, 5">
         <div style={{ marginTop: '2px' }}>
           {renderAppendixTable(4)}
           {renderAppendixTable(5)}
