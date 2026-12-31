@@ -47,12 +47,20 @@ function AnswerTableColGroup() {
   );
 }
 
-function AnswerRow({ label, chosen }: { label: string; chosen?: string }) {
+function AnswerRow({
+  label,
+  chosen,
+  rowHeight = '6.5mm',
+}: {
+  label: string;
+  chosen?: string;
+  rowHeight?: string;
+}) {
   return (
     <tr>
-      <td style={{ textAlign: 'left', paddingLeft: '10px', height: '6.5mm' }}>{label}</td>
+      <td style={{ textAlign: 'left', paddingLeft: '10px', height: rowHeight }}>{label}</td>
       {(['A', 'B', 'C'] as const).map((opt) => (
-        <td key={opt} style={{ textAlign: 'center', height: '6.5mm' }}>
+        <td key={opt} style={{ textAlign: 'center', height: rowHeight }}>
           {chosen === opt ? <span className="doc-circle">{opt}</span> : opt}
         </td>
       ))}
@@ -277,7 +285,9 @@ function Muc3AndSignature({ submission }: { submission: EvaluationSubmission | n
           <div style={{ fontWeight: 700 }}>Đảng viên thực hiện</div>
           <div style={{ fontStyle: 'italic', fontSize: '11pt' }}>(Ký, ghi rõ họ và tên)</div>
           <div style={{ height: '19mm' }} />
-          <div style={{ fontWeight: 700 }}>{s?.fullName || ''}</div>
+          <div style={{ fontWeight: 700 }}>
+            {s?.fullName ? s.fullName.trim().toLocaleUpperCase('vi-VN') : ''}
+          </div>
         </div>
       </div>
     </div>
@@ -338,6 +348,7 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
   const branchShortLabel = s?.partyCell
     ? s.partyCell.replace(/^chi bộ\s*/i, '').trim()
     : (settings.branchName || 'CHI BỘ 1').replace(/^chi bộ\s*/i, '').trim();
+  const memberNameUpper = s?.fullName ? s.fullName.trim().toLocaleUpperCase('vi-VN') : '';
 
   const dayText = s?.confirmDay || settings.reportDay || '......';
   const monthText = s?.confirmMonth || settings.reportMonth || '01';
@@ -612,30 +623,30 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
 
       {/* =================== TRANG 1: THÔNG TIN CHUNG =================== */}
       <SheetFrame page={1} total={totalPages} label="Phiếu đánh giá · Phần 1">
-        <div className="doc-header-grid">
-          <div style={{ fontSize: '12pt', lineHeight: 1.3 }}>
+        <div className="doc-header-grid" style={{ marginBottom: '22px' }}>
+          <div style={{ fontSize: '12.5pt', lineHeight: 1.35 }}>
             <div style={{ fontWeight: 400 }}>{settings.parentCommitteeName}</div>
             <div style={{ fontWeight: 700 }}>{branchDisplayUpper}</div>
-            <div style={{ fontWeight: 700, marginTop: '2px', lineHeight: 1 }}>*</div>
+            <div style={{ fontWeight: 700, marginTop: '3px', lineHeight: 1 }}>*</div>
           </div>
-          <div style={{ fontSize: '12pt', lineHeight: 1.35 }}>
+          <div style={{ fontSize: '12.5pt', lineHeight: 1.38 }}>
             <div className="doc-party-motto">ĐẢNG CỘNG SẢN VIỆT NAM</div>
-            <div style={{ fontStyle: 'italic', marginTop: '10px' }}>
+            <div style={{ fontStyle: 'italic', marginTop: '14px' }}>
               {settings.reportPlace}, ngày {settings.reportDay || '......'} tháng{' '}
               {settings.reportMonth || '01'} năm {settings.reportYear || '2027'}
             </div>
           </div>
         </div>
 
-        <div style={{ textAlign: 'center', margin: '14px 0 16px 0' }}>
-          <div style={{ fontSize: '14pt', fontWeight: 700, marginBottom: '4px' }}>
+        <div style={{ textAlign: 'center', margin: '18px 0 22px 0' }}>
+          <div style={{ fontSize: '14.5pt', fontWeight: 700, marginBottom: '6px' }}>
             PHIẾU ĐÁNH GIÁ NHẬN THỨC
           </div>
           <div
             style={{
-              fontSize: '12.5pt',
+              fontSize: '13pt',
               fontWeight: 700,
-              lineHeight: 1.35,
+              lineHeight: 1.4,
               maxWidth: '158mm',
               margin: '0 auto',
             }}
@@ -644,16 +655,16 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
             vụ Tỉnh ủy triển khai các nghị quyết, chỉ thị, quy định, kết luận của Bộ Chính trị, Ban
             Bí thư ({settings.studyBatchLabel})
           </div>
-          <div className="doc-title-rule" />
+          <div className="doc-title-rule" style={{ marginTop: '8px' }} />
         </div>
 
         <p
           style={{
             textAlign: 'justify',
             textIndent: '10mm',
-            fontSize: '12.5pt',
-            lineHeight: 1.42,
-            marginBottom: '18px',
+            fontSize: '13pt',
+            lineHeight: 1.5,
+            marginBottom: '24px',
           }}
         >
           Thực hiện {settings.planRef1} và {settings.planRef2}; Cấp ủy{' '}
@@ -667,79 +678,76 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
           style={{
             textAlign: 'center',
             fontWeight: 700,
-            fontSize: '13pt',
-            lineHeight: 1.35,
-            margin: '16px 0 14px 0',
+            fontSize: '13.5pt',
+            lineHeight: 1.4,
+            margin: '20px 0 18px 0',
           }}
         >
           <div>PHẦN 1</div>
           <div>THÔNG TIN CHUNG CỦA ĐẢNG VIÊN</div>
         </div>
 
-        <div style={{ fontSize: '12.5pt', lineHeight: 1.75 }}>
-          <div className="doc-fill-row" style={{ marginBottom: '6px' }}>
+        <div style={{ fontSize: '13pt', lineHeight: 1.85 }}>
+          <div className="doc-fill-row" style={{ marginBottom: '10px' }}>
             <strong className="doc-fill-label">1. Họ và tên:</strong>
-            <span className="doc-fill-line">{s?.fullName || '\u00A0'}</span>
+            <span
+              className="doc-fill-line"
+              style={{ fontWeight: memberNameUpper ? 700 : 400 }}
+            >
+              {memberNameUpper || '\u00A0'}
+            </span>
           </div>
 
-          <div className="doc-fill-row" style={{ marginBottom: '6px' }}>
+          <div className="doc-fill-row" style={{ marginBottom: '10px' }}>
             <strong className="doc-fill-label">2. Chức vụ, đơn vị công tác:</strong>
             <span className="doc-fill-line">{s?.positionUnit || '\u00A0'}</span>
           </div>
 
-          <div className="doc-fill-row" style={{ marginBottom: '10px' }}>
+          <div className="doc-fill-row" style={{ marginBottom: '16px' }}>
             <strong className="doc-fill-label">3. Sinh hoạt tại chi bộ:</strong>
             <span className="doc-fill-line">{s?.partyCell || '\u00A0'}</span>
           </div>
 
-          <div style={{ marginTop: '8px', marginBottom: '8px' }}>
+          <div style={{ marginTop: '14px', marginBottom: '12px', lineHeight: 1.48 }}>
             <strong>4. THAM GIA HỌC TẬP, QUÁN TRIỆT</strong>{' '}
             <i>(đánh dấu chéo vào ô hội nghị đã tham gia học tập):</i>
           </div>
 
-          <div className="doc-check-item" style={{ lineHeight: 1.5, marginBottom: '10px' }}>
+          <div className="doc-check-para" style={{ lineHeight: 1.62, marginBottom: '16px' }}>
             <CheckBox checked={Boolean(s?.studyProvincialConf)} />
-            <div>
-              Hội nghị trực tiếp kết hợp trực tuyến của Ban Thường vụ Tỉnh ủy về nghiên cứu, học
-              tập, quán triệt các văn bản của Trung ương và của Tỉnh ủy, Ban Thường vụ Tỉnh ủy
-              triển khai một số nghị quyết, chỉ thị, quy định, kết luận của Bộ Chính trị, Ban Bí
-              thư; tổ chức ngày 24/12/2026, tham dự tại điểm cầu:
-              <div className="doc-fill-row" style={{ marginTop: '2px' }}>
-                <span className="doc-fill-line">{s?.studyProvincialLocation || '\u00A0'}</span>
-              </div>
-            </div>
+            Hội nghị trực tiếp kết hợp trực tuyến của Ban Thường vụ Tỉnh ủy về nghiên cứu, học
+            tập, quán triệt các văn bản của Trung ương và của Tỉnh ủy, Ban Thường vụ Tỉnh ủy triển
+            khai một số nghị quyết, chỉ thị, quy định, kết luận của Bộ Chính trị, Ban Bí thư; tổ
+            chức ngày 24/12/2026, tham dự tại điểm cầu:{' '}
+            {s?.studyProvincialLocation ? (
+              <span>{s.studyProvincialLocation}.</span>
+            ) : (
+              <InlineDots width="52mm" />
+            )}
           </div>
 
-          <div className="doc-check-item" style={{ lineHeight: 1.48, marginBottom: '10px' }}>
+          <div className="doc-check-para" style={{ lineHeight: 1.62, marginBottom: '16px' }}>
             <CheckBox checked={Boolean(s?.studyLocalConf)} />
-            <div>
-              Học tập tại hội nghị của cấp ủy địa phương, cơ quan; thời gian học tập:{' '}
-              {s?.studyLocalTime ? <span>{s.studyLocalTime}</span> : <InlineDots width="26mm" />};
-              địa điểm:{' '}
-              {s?.studyLocalLocation ? (
-                <span>{s.studyLocalLocation}</span>
-              ) : (
-                <InlineDots width="44mm" />
-              )}
-            </div>
+            Học tập tại hội nghị của cấp ủy địa phương, cơ quan; thời gian học tập:{' '}
+            {s?.studyLocalTime ? <span>{s.studyLocalTime}</span> : <InlineDots width="28mm" />}; địa
+            điểm:{' '}
+            {s?.studyLocalLocation ? (
+              <span>{s.studyLocalLocation}.</span>
+            ) : (
+              <InlineDots width="46mm" />
+            )}
           </div>
 
-          <div className="doc-check-item" style={{ lineHeight: 1.48 }}>
+          <div className="doc-check-para" style={{ lineHeight: 1.62 }}>
             <CheckBox checked={Boolean(s?.studyMakeupOrOther)} />
-            <div>
-              Tham gia hình thức khác (hoặc học bù) do chi bộ/đảng ủy tổ chức; thời gian học tập:{' '}
-              {s?.studyMakeupTime ? (
-                <span>{s.studyMakeupTime}</span>
-              ) : (
-                <InlineDots width="26mm" />
-              )}
-              ; địa điểm:{' '}
-              {s?.studyMakeupLocation ? (
-                <span>{s.studyMakeupLocation}</span>
-              ) : (
-                <InlineDots width="44mm" />
-              )}
-            </div>
+            Tham gia hình thức khác (hoặc học bù) do chi bộ/đảng ủy tổ chức; thời gian học tập:{' '}
+            {s?.studyMakeupTime ? <span>{s.studyMakeupTime}</span> : <InlineDots width="28mm" />};
+            địa điểm:{' '}
+            {s?.studyMakeupLocation ? (
+              <span>{s.studyMakeupLocation}.</span>
+            ) : (
+              <InlineDots width="46mm" />
+            )}
           </div>
         </div>
       </SheetFrame>
@@ -750,25 +758,25 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
           style={{
             textAlign: 'center',
             fontWeight: 700,
-            fontSize: '12.5pt',
-            lineHeight: 1.3,
-            marginBottom: '8px',
+            fontSize: '13pt',
+            lineHeight: 1.38,
+            marginBottom: '14px',
           }}
         >
           <div>PHẦN 2</div>
           <div>VỀ KIỂM TRA NHẬN THỨC VÀ THAM GIA TUYÊN TRUYỀN</div>
         </div>
 
-        <div style={{ fontWeight: 700, fontSize: '12pt', marginBottom: '4px' }}>
+        <div style={{ fontWeight: 700, fontSize: '12.5pt', marginBottom: '6px' }}>
           I. TRẢ LỜI CÂU HỎI TRẮC NGHIỆM
         </div>
         <p
           style={{
             textAlign: 'justify',
             textIndent: '10mm',
-            fontSize: '12pt',
-            lineHeight: 1.35,
-            marginBottom: '10px',
+            fontSize: '12.5pt',
+            lineHeight: 1.44,
+            marginBottom: '16px',
           }}
         >
           Căn cứ bộ câu hỏi về nghiên cứu, học tập, quán triệt các văn bản nêu tại từng bảng dưới
@@ -776,24 +784,29 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
           câu hỏi.
         </p>
 
-        <div className="doc-keep-together" style={{ marginBottom: '11px' }}>
+        <div className="doc-keep-together" style={{ marginBottom: '18px' }}>
           <div
-            style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '3px', paddingLeft: '6mm' }}
+            style={{ fontWeight: 700, fontSize: '12pt', marginBottom: '4px', paddingLeft: '6mm' }}
           >
             Bảng số 1
           </div>
-          <table style={{ fontSize: '11pt', lineHeight: 1.24 }}>
+          <table style={{ fontSize: '11.5pt', lineHeight: 1.28 }}>
             <AnswerTableColGroup />
             <thead>
               <tr>
-                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 7px' }}>
+                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '5px 8px' }}>
                   {g1.tableTitle}
                 </th>
               </tr>
             </thead>
             <tbody>
               {g1Qs.map((q) => (
-                <AnswerRow key={q.id} label={`Câu ${q.number}`} chosen={s?.answers?.[q.id]} />
+                <AnswerRow
+                  key={q.id}
+                  label={`Câu ${q.number}`}
+                  chosen={s?.answers?.[q.id]}
+                  rowHeight="7.6mm"
+                />
               ))}
             </tbody>
           </table>
@@ -801,22 +814,27 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
 
         <div className="doc-keep-together">
           <div
-            style={{ fontWeight: 700, fontSize: '11.5pt', marginBottom: '3px', paddingLeft: '6mm' }}
+            style={{ fontWeight: 700, fontSize: '12pt', marginBottom: '4px', paddingLeft: '6mm' }}
           >
             Bảng số 2
           </div>
-          <table style={{ fontSize: '11pt', lineHeight: 1.24 }}>
+          <table style={{ fontSize: '11.5pt', lineHeight: 1.28 }}>
             <AnswerTableColGroup />
             <thead>
               <tr>
-                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '4px 7px' }}>
+                <th colSpan={4} style={{ textAlign: 'left', fontWeight: 700, padding: '5px 8px' }}>
                   {g2.tableTitle}
                 </th>
               </tr>
             </thead>
             <tbody>
               {g2Qs.map((q) => (
-                <AnswerRow key={q.id} label={`Câu ${q.number}`} chosen={s?.answers?.[q.id]} />
+                <AnswerRow
+                  key={q.id}
+                  label={`Câu ${q.number}`}
+                  chosen={s?.answers?.[q.id]}
+                  rowHeight="7.6mm"
+                />
               ))}
             </tbody>
           </table>
@@ -922,8 +940,8 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
         <div style={{ fontSize: '12.5pt', lineHeight: 1.62, textAlign: 'justify' }}>
           <p style={{ textIndent: '10mm', marginBottom: '11px' }}>
             <strong>1. Tham gia nghiên cứu, học tập, quán triệt (tối đa 50 điểm):</strong> Đồng chí{' '}
-            {s?.fullName ? <strong>{s.fullName}</strong> : <InlineDots width="42mm" />} đã tham gia
-            nghiên cứu, học tập, quán triệt các văn bản đợt{' '}
+            {memberNameUpper ? <strong>{memberNameUpper}</strong> : <InlineDots width="42mm" />} đã
+            tham gia nghiên cứu, học tập, quán triệt các văn bản đợt{' '}
             {s?.studyRemark || settings.studyBatchLabel || <InlineDots width="36mm" />}; điểm:{' '}
             <strong>{s?.isGraded ? `${s.scoreStudy}` : '......'}/50 điểm</strong>{' '}
             <i>
@@ -1002,7 +1020,7 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
 
           <p style={{ textIndent: '10mm', marginBottom: '22px' }}>
             <strong>5. Xác nhận:</strong> Đồng chí{' '}
-            {s?.fullName ? <strong>{s.fullName}</strong> : <InlineDots width="44mm" />}{' '}
+            {memberNameUpper ? <strong>{memberNameUpper}</strong> : <InlineDots width="44mm" />}{' '}
             {s?.isConfirmed && isFullyStudied(s)
               ? 'đã hoàn thành'
               : s?.isGraded

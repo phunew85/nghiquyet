@@ -236,6 +236,19 @@
   margin-top: 3px;
 }
 
+.doc-check-para {
+  display: block;
+  text-align: justify;
+  text-indent: 10mm;
+  padding-left: 0;
+  margin: 0;
+}
+
+.doc-check-para .doc-checkbox {
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+
 .doc-keep-together {
   break-inside: avoid;
   page-break-inside: avoid;
