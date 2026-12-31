@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -17,6 +18,7 @@ import {
   TOTAL_QUESTIONS,
 } from '../data/questions';
 import { OnlineSubmissionInput } from '../lib/firestoreService';
+import { formatTimestampVi } from '../lib/stats';
 import { EvaluationSubmission, parseBranchList, ReportSettings } from '../types';
 
 const DRAFT_KEY = 'cb1_nk_exam_draft_v2';
@@ -139,6 +141,8 @@ export function ExamView({
   }, [form.answers]);
 
   const isLocked = existingSubmission?.status === 'confirmed';
+  const isReturned = existingSubmission?.status === 'returned';
+  const returnedAtText = formatTimestampVi(existingSubmission?.returnedAt);
 
   const setAnswer = (questionId: string, option: AnswerOption) => {
     if (isLocked) return;
@@ -214,12 +218,16 @@ export function ExamView({
             {existingSubmission.partyCell} · {settings.parentCommitteeName}
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold text-[#1C1917] mb-3">
-            Đã nộp phiếu đánh giá nhận thức
+            {(existingSubmission.returnCount ?? 0) > 0
+              ? 'Đã nộp lại phiếu đánh giá nhận thức'
+              : 'Đã nộp phiếu đánh giá nhận thức'}
           </h1>
           <p className="text-sm text-[#57534E] max-w-md mx-auto mb-8 leading-relaxed">
             Hệ thống đã ghi nhận bài làm của đồng chí{' '}
-            <strong className="text-[#1C1917]">{existingSubmission.fullName}</strong>. Cấp ủy sẽ
-            chấm điểm phần liên hệ, tuyên truyền và xác nhận hoàn thành theo quy định.
+            <strong className="text-[#1C1917]">{existingSubmission.fullName}</strong>.{' '}
+            {(existingSubmission.returnCount ?? 0) > 0
+              ? 'Cấp ủy sẽ xem xét lại nội dung bổ sung, chấm điểm và xác nhận hoàn thành.'
+              : 'Cấp ủy sẽ chấm điểm phần liên hệ, tuyên truyền và xác nhận hoàn thành theo quy định.'}
           </p>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 border-y border-[#E5E0D8] py-5 mb-8">
@@ -348,6 +356,34 @@ export function ExamView({
             >
               Làm bài mới cho đảng viên khác
             </button>
+          </div>
+        )}
+
+        {isReturned && (
+          <div className="mt-4 flex items-start gap-3 text-sm text-[#78350F] bg-[#FFFBEB] border border-[#F59E0B] px-4 py-3.5 rounded-md">
+            <AlertTriangle className="w-5 h-5 text-[#B45309] mt-0.5 shrink-0" />
+            <div className="space-y-1 min-w-0">
+              <div className="font-bold text-[#92400E]">
+                Phiếu bị trả lại — Yêu cầu bổ sung và nộp lại
+                {(existingSubmission?.returnCount ?? 0) > 1
+                  ? ` (Lần ${existingSubmission?.returnCount})`
+                  : ''}
+                {returnedAtText ? (
+                  <span className="font-normal text-xs text-[#A16207] ml-2">
+                    ({returnedAtText})
+                  </span>
+                ) : null}
+              </div>
+              <div className="whitespace-pre-wrap leading-relaxed">
+                <strong>Lý do từ Cấp ủy:</strong>{' '}
+                {existingSubmission?.returnReason ||
+                  'Phiếu chưa đạt yêu cầu quy định, đề nghị kiểm tra và bổ sung.'}
+              </div>
+              <div className="text-xs text-[#92400E]">
+                Đồng chí vui lòng kiểm tra, chỉnh sửa nội dung cần thiết và bấm{' '}
+                <strong>“Nộp lại phiếu đánh giá”</strong> ở bước cuối.
+              </div>
+            </div>
           </div>
         )}
 
@@ -785,9 +821,11 @@ export function ExamView({
                     <span>
                       {submitting
                         ? 'Đang nộp phiếu...'
-                        : existingSubmission
-                          ? 'Cập nhật phiếu đã nộp'
-                          : 'Nộp phiếu đánh giá'}
+                        : isReturned
+                          ? 'Nộp lại phiếu đánh giá'
+                          : existingSubmission
+                            ? 'Cập nhật phiếu đã nộp'
+                            : 'Nộp phiếu đánh giá'}
                     </span>
                   </button>
                 </div>
@@ -829,7 +867,13 @@ export function ExamView({
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md transition-colors cursor-pointer disabled:opacity-60"
                 >
                   <Send className="w-4 h-4" />
-                  <span>{submitting ? 'Đang lưu...' : 'Nộp phiếu'}</span>
+                  <span>
+                    {submitting
+                      ? 'Đang lưu...'
+                      : isReturned
+                        ? 'Nộp lại phiếu'
+                        : 'Nộp phiếu'}
+                  </span>
                 </button>
               )
             )}

@@ -124,7 +124,8 @@ export interface OnlineSubmissionInput {
 export async function savePublicSubmission(
   submissionId: string,
   input: OnlineSubmissionInput,
-  isExisting: boolean
+  isExisting: boolean,
+  isResubmittingReturned = false
 ): Promise<string> {
   const targetId = isExisting && submissionId ? submissionId : generateSubmissionId('sub');
   const path = `submissions/${targetId}`;
@@ -157,7 +158,19 @@ export async function savePublicSubmission(
 
   try {
     if (isExisting) {
-      await updateDoc(doc(db, 'submissions', targetId), sharedFields);
+      await updateDoc(
+        doc(db, 'submissions', targetId),
+        isResubmittingReturned
+          ? {
+              ...sharedFields,
+              status: 'submitted',
+              isGraded: false,
+              isConfirmed: false,
+              classification: '',
+              resubmittedAt: serverTimestamp(),
+            }
+          : sharedFields
+      );
     } else {
       await setDoc(doc(db, 'submissions', targetId), {
         ownerId: targetId,
@@ -229,6 +242,29 @@ export async function saveSubmissionGrade(
       confirmDay: clampStr(grade.confirmDay, 10),
       confirmMonth: clampStr(grade.confirmMonth, 10),
       confirmYear: clampStr(grade.confirmYear, 10),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function returnSubmission(
+  submissionId: string,
+  reason: string,
+  currentReturnCount = 0
+): Promise<void> {
+  const path = `submissions/${submissionId}`;
+  const nextCount = clampNum(Math.floor(currentReturnCount) + 1, 1, 50);
+  try {
+    await updateDoc(doc(db, 'submissions', submissionId), {
+      status: 'returned',
+      isConfirmed: false,
+      isGraded: false,
+      classification: '',
+      returnReason: clampStr(reason, 1000),
+      returnedAt: serverTimestamp(),
+      returnCount: nextCount,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

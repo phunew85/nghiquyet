@@ -35,6 +35,10 @@ service cloud.firestore {
       );
     }
 
+    function isOptTimestamp(data, key) {
+      return !(key in data) || data[key] == null || data[key] is timestamp;
+    }
+
     function isNumberInRange(val, minVal, maxVal) {
       return (val is int || val is float) && val >= minVal && val <= maxVal;
     }
@@ -111,6 +115,10 @@ service cloud.firestore {
         'confirmDay',
         'confirmMonth',
         'confirmYear',
+        'returnReason',
+        'returnedAt',
+        'resubmittedAt',
+        'returnCount',
         'createdAt',
         'updatedAt'
       ]) &&
@@ -137,7 +145,7 @@ service cloud.firestore {
       data.propSelf is bool &&
       data.propMethod is string && data.propMethod.size() <= 1000 &&
       data.propTimePlaceAudience is string && data.propTimePlaceAudience.size() <= 1000 &&
-      data.status in ['submitted', 'confirmed'] &&
+      data.status in ['submitted', 'confirmed', 'returned'] &&
       data.isGraded is bool &&
       isOptBool(data, 'studyFullyCompleted') &&
       isOptString(data, 'studyRemark', 400) &&
@@ -156,6 +164,10 @@ service cloud.firestore {
       isOptString(data, 'confirmDay', 10) &&
       isOptString(data, 'confirmMonth', 10) &&
       isOptString(data, 'confirmYear', 10) &&
+      isOptString(data, 'returnReason', 1000) &&
+      isOptTimestamp(data, 'returnedAt') &&
+      isOptTimestamp(data, 'resubmittedAt') &&
+      isOptNumberInRange(data, 'returnCount', 0, 50) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }

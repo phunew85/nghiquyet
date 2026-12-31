@@ -1,9 +1,11 @@
 import {
+  AlertTriangle,
   CheckCircle2,
   Download,
   KeyRound,
   Plus,
   Printer,
+  RotateCcw,
   Save,
   Search,
   Trash2,
@@ -25,6 +27,7 @@ import {
   downloadTextFile,
   exportAppendixCsv,
   exportSummaryCsv,
+  formatTimestampVi,
   getClassificationLabel,
   isFullyStudied,
 } from '../lib/stats';
@@ -41,6 +44,11 @@ interface AdminDashboardViewProps {
   submissions: EvaluationSubmission[];
   settings: ReportSettings;
   onSaveGrade: (submissionId: string, grade: GradeUpdateInput) => Promise<void>;
+  onReturnSubmission: (
+    submissionId: string,
+    reason: string,
+    currentReturnCount?: number
+  ) => Promise<void>;
   onCreatePaper: (input: OnlineSubmissionInput & { isExempt?: boolean }) => Promise<void>;
   onDeleteSubmission: (submissionId: string) => Promise<void>;
   onSaveSettings: (settings: ReportSettings) => Promise<void>;
@@ -52,6 +60,7 @@ export function AdminDashboardView({
   submissions,
   settings,
   onSaveGrade,
+  onReturnSubmission,
   onCreatePaper,
   onDeleteSubmission,
   onSaveSettings,
@@ -61,8 +70,11 @@ export function AdminDashboardView({
   const [tab, setTab] = useState<AdminTab>('list');
   const [searchText, setSearchText] = useState('');
   const [branchFilter, setBranchFilter] = useState<string>('__all__');
-  const [filterMode, setFilterMode] = useState<'all' | 'pending' | 'confirmed' | 'paper'>('all');
+  const [filterMode, setFilterMode] = useState<
+    'all' | 'pending' | 'returned' | 'confirmed' | 'paper'
+  >('all');
   const [selectedSub, setSelectedSub] = useState<EvaluationSubmission | null>(null);
+  const [returningSub, setReturningSub] = useState<EvaluationSubmission | null>(null);
   const [paperOpen, setPaperOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -105,8 +117,10 @@ export function AdminDashboardView({
     const q = searchText.trim().toLowerCase();
     return branchScopedSubmissions
       .filter((s) => {
-        if (filterMode === 'pending') return !s.isGraded || !s.isConfirmed;
-        if (filterMode === 'confirmed') return s.isConfirmed;
+        if (filterMode === 'pending')
+          return s.status !== 'returned' && (!s.isGraded || !s.isConfirmed);
+        if (filterMode === 'returned') return s.status === 'returned';
+        if (filterMode === 'confirmed') return s.isConfirmed && s.status === 'confirmed';
         if (filterMode === 'paper') return s.source === 'paper';
         return true;
       })
@@ -228,6 +242,12 @@ export function AdminDashboardView({
           </div>
           <div className="text-xs text-[#78716C] tabular-nums mt-0.5">
             Chưa kiểm tra: {scopedReport.notEvaluatedCount}
+            {scopedReport.returnedCount > 0 ? (
+              <span className="text-[#B45309] font-medium">
+                {' '}
+                · Trả lại: {scopedReport.returnedCount}
+              </span>
+            ) : null}
           </div>
         </div>
         <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
@@ -299,6 +319,10 @@ export function AdminDashboardView({
                 [
                   { id: 'all', label: `Tất cả (${branchScopedSubmissions.length})` },
                   { id: 'pending', label: 'Chờ chấm' },
+                  {
+                    id: 'returned',
+                    label: `Trả lại bổ sung (${branchScopedSubmissions.filter((x) => x.status === 'returned').length})`,
+                  },
                   { id: 'confirmed', label: 'Đã xác nhận' },
                   { id: 'paper', label: 'Phiếu giấy' },
                 ] as const
@@ -373,22 +397,48 @@ export function AdminDashboardView({
                       <td className="py-3 px-4 text-xs text-[#1C1917]">
                         {s.isGraded ? getClassificationLabel(s.classification) : 'Chưa chấm'}
                       </td>
-                      <td className="py-3 px-4 text-xs">
-                        {s.isConfirmed ? (
+                      <td className="py-3 px-4 text-xs max-w-[200px]">
+                        {s.status === 'returned' ? (
+                          <div>
+                            <span className="text-[#B45309] font-semibold">
+                              Trả lại bổ sung
+                              {(s.returnCount ?? 0) > 1 ? ` (Lần ${s.returnCount})` : ''}
+                            </span>
+                            {s.returnReason ? (
+                              <div
+                                className="text-[11px] text-[#92400E] truncate mt-0.5"
+                                title={s.returnReason}
+                              >
+                                {s.returnReason}
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : s.isConfirmed && s.status === 'confirmed' ? (
                           <span className="text-[#166534] font-medium">Đã xác nhận</span>
                         ) : s.isGraded ? (
                           <span className="text-[#92400E] font-medium">Đã chấm</span>
+                        ) : (s.returnCount ?? 0) > 0 ? (
+                          <span className="text-[#1D4ED8] font-medium">
+                            Đã nộp lại · Chờ chấm
+                          </span>
                         ) : (
                           <span className="text-[#57534E]">Chờ chấm</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2.5">
                         <button
                           type="button"
                           onClick={() => setSelectedSub(s)}
                           className="text-xs font-medium text-[#8F1519] hover:underline cursor-pointer"
                         >
                           Chấm điểm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReturningSub(s)}
+                          className="text-xs font-medium text-[#B45309] hover:underline cursor-pointer"
+                        >
+                          Trả lại
                         </button>
                         <button
                           type="button"
@@ -886,6 +936,11 @@ export function AdminDashboardView({
           submission={selectedSub}
           settings={settings}
           onClose={() => setSelectedSub(null)}
+          onRequestReturn={() => {
+            const target = selectedSub;
+            setSelectedSub(null);
+            setReturningSub(target);
+          }}
           onSave={async (grade) => {
             await onSaveGrade(selectedSub.id, grade);
             setSelectedSub(null);
@@ -895,6 +950,22 @@ export function AdminDashboardView({
             await onDeleteSubmission(selectedSub.id);
             setSelectedSub(null);
             showToast('Đã xóa phiếu đánh giá.');
+          }}
+        />
+      )}
+
+      {/* RETURN / REJECT SUBMISSION MODAL */}
+      {returningSub && (
+        <ReturnSubmissionModal
+          submission={returningSub}
+          onClose={() => setReturningSub(null)}
+          onConfirmReturn={async (reason) => {
+            const name = returningSub.fullName;
+            await onReturnSubmission(returningSub.id, reason, returningSub.returnCount ?? 0);
+            setReturningSub(null);
+            showToast(
+              `Đã trả lại phiếu của đồng chí ${name} để bổ sung và nộp lại.`
+            );
           }}
         />
       )}
@@ -921,12 +992,14 @@ function GradingModal({
   submission,
   settings,
   onClose,
+  onRequestReturn,
   onSave,
   onDelete,
 }: {
   submission: EvaluationSubmission;
   settings: ReportSettings;
   onClose: () => void;
+  onRequestReturn: () => void;
   onSave: (grade: GradeUpdateInput) => Promise<void>;
   onDelete: () => Promise<void>;
 }) {
@@ -1043,6 +1116,38 @@ function GradingModal({
         </div>
 
         <div className="p-6 overflow-y-auto space-y-5 text-sm">
+          {submission.status === 'returned' && (
+            <div className="bg-[#FFFBEB] border border-[#F59E0B] rounded-md p-3.5 text-xs text-[#78350F] flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-semibold text-[#92400E]">
+                  Phiếu đang ở trạng thái Trả lại bổ sung
+                  {(submission.returnCount ?? 0) > 1 ? ` (Lần ${submission.returnCount})` : ''}
+                  {formatTimestampVi(submission.returnedAt)
+                    ? ` · ${formatTimestampVi(submission.returnedAt)}`
+                    : ''}
+                </div>
+                <div className="whitespace-pre-wrap">{submission.returnReason}</div>
+              </div>
+            </div>
+          )}
+
+          {submission.status !== 'returned' && (submission.returnCount ?? 0) > 0 && (
+            <div className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-md p-3.5 text-xs text-[#1E40AF] space-y-1">
+              <div className="font-semibold">
+                Đảng viên đã bổ sung và nộp lại (sau {submission.returnCount} lần trả lại)
+                {formatTimestampVi(submission.resubmittedAt)
+                  ? ` · ${formatTimestampVi(submission.resubmittedAt)}`
+                  : ''}
+              </div>
+              {submission.returnReason && (
+                <div className="text-[#1E3A8A] whitespace-pre-wrap">
+                  Yêu cầu trước đó: {submission.returnReason}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="bg-[#FAF8F5] border border-[#E5E0D8] rounded-md p-4 space-y-2 text-xs">
             <div>
               <strong>Liên hệ, vận dụng của đảng viên:</strong>{' '}
@@ -1234,15 +1339,25 @@ function GradingModal({
           </div>
         </div>
 
-        <div className="px-6 py-4 border-t border-[#E5E0D8] flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={onDelete}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#991B1B] hover:underline cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Xóa phiếu</span>
-          </button>
+        <div className="px-6 py-4 border-t border-[#E5E0D8] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={onDelete}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#991B1B] hover:underline cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Xóa phiếu</span>
+            </button>
+            <button
+              type="button"
+              onClick={onRequestReturn}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B45309] hover:underline cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Trả lại bổ sung</span>
+            </button>
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -1262,6 +1377,163 @@ function GradingModal({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ==================== RETURN / REJECT MODAL ==================== */
+const RETURN_REASON_PRESETS = [
+  'Chưa điền đầy đủ thông tin chung (Phần 1).',
+  'Thông tin hình thức tham gia học tập, quán triệt chưa chính xác.',
+  'Nội dung liên hệ, vận dụng (Mục II) còn sơ sài, chưa sát chức trách nhiệm vụ.',
+  'Chưa kê khai hình thức hoặc minh chứng tuyên truyền (Mục III).',
+  'Kết quả trắc nghiệm chưa đạt yêu cầu, đề nghị nghiên cứu và làm lại.',
+];
+
+function ReturnSubmissionModal({
+  submission,
+  onClose,
+  onConfirmReturn,
+}: {
+  submission: EvaluationSubmission;
+  onClose: () => void;
+  onConfirmReturn: (reason: string) => Promise<void>;
+}) {
+  const [reason, setReason] = useState(
+    submission.status === 'returned' ? submission.returnReason || '' : ''
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const appendPreset = (preset: string) => {
+    setError(null);
+    setReason((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return preset;
+      if (trimmed.includes(preset)) return prev;
+      return `${trimmed}\n- ${preset}`;
+    });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = reason.trim();
+    if (!cleaned) {
+      setError('Vui lòng nhập lý do trả lại hoặc nội dung yêu cầu đảng viên bổ sung.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await onConfirmReturn(cleaned);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white rounded-lg border border-[#E5E0D8] w-full max-w-xl max-h-[90vh] flex flex-col"
+      >
+        <div className="px-6 py-4 border-b border-[#E5E0D8] flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-bold text-[#1C1917]">
+              Trả lại / Từ chối phiếu để bổ sung
+            </h3>
+            <p className="text-xs text-[#57534E] mt-0.5">
+              {submission.fullName} · {submission.partyCell} · Trắc nghiệm{' '}
+              {submission.correctCount}/{TOTAL_QUESTIONS}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded hover:bg-[#F5F2ED] cursor-pointer"
+          >
+            <X className="w-5 h-5 text-[#57534E]" />
+          </button>
+        </div>
+
+        <div className="p-6 overflow-y-auto space-y-4 text-sm">
+          {(submission.isConfirmed || submission.isGraded) && (
+            <div className="bg-[#FFFBEB] border border-[#F59E0B]/70 rounded-md px-3.5 py-2.5 text-xs text-[#92400E] flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
+              <span>
+                Phiếu này hiện đã được chấm/xác nhận. Khi trả lại, hệ thống sẽ mở khóa chỉnh sửa,
+                hủy trạng thái xác nhận và chuyển về danh sách <strong>Trả lại bổ sung</strong>.
+              </span>
+            </div>
+          )}
+
+          <div>
+            <div className="text-xs font-medium text-[#57534E] mb-2">
+              Chọn nhanh lý do phổ biến:
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {RETURN_REASON_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => appendPreset(preset)}
+                  className="text-left text-[11px] px-2.5 py-1.5 rounded border border-[#E5E0D8] bg-[#FAF8F5] hover:bg-[#FEF3C7] hover:border-[#F59E0B] text-[#44403C] transition-colors cursor-pointer"
+                >
+                  + {preset}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#1C1917] mb-1.5">
+              Lý do trả lại / Yêu cầu bổ sung <span className="text-[#8F1519]">*</span>
+            </label>
+            <textarea
+              rows={4}
+              maxLength={1000}
+              value={reason}
+              onChange={(e) => {
+                setReason(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="Ghi rõ phần nào chưa đạt yêu cầu quy định để đảng viên bổ sung và nộp lại..."
+              className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#B45309]/25 focus:border-[#B45309]"
+            />
+            <div className="mt-1 flex items-center justify-between text-[11px] text-[#78716C]">
+              <span>
+                {submission.source === 'paper'
+                  ? 'Phiếu giấy: quản trị viên có thể theo dõi và chấm lại sau khi bổ sung.'
+                  : 'Đảng viên sẽ thấy lý do này tại mục “Phiếu của tôi” và được mở khóa nộp lại.'}
+              </span>
+              <span className="tabular-nums shrink-0 ml-2">{reason.length}/1000</span>
+            </div>
+          </div>
+
+          {error && (
+            <div className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 rounded">
+              {error}
+            </div>
+          )}
+        </div>
+
+        <div className="px-6 py-4 border-t border-[#E5E0D8] flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-sm text-[#44403C] bg-[#F5F2ED] hover:bg-[#EAE5DC] rounded-md cursor-pointer"
+          >
+            Hủy
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-5 py-2 text-sm font-medium text-white bg-[#B45309] hover:bg-[#92400E] rounded-md cursor-pointer disabled:opacity-60"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>{saving ? 'Đang xử lý...' : 'Xác nhận trả lại phiếu'}</span>
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

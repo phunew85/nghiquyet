@@ -25,6 +25,29 @@ export function isFullyStudied(s: EvaluationSubmission): boolean {
   return Boolean(s.studyProvincialConf || s.studyLocalConf || s.studyMakeupOrOther);
 }
 
+export function getSubmissionStatusLabel(s: EvaluationSubmission): string {
+  if (s.status === 'returned') return 'Trả lại bổ sung';
+  if (s.isConfirmed && s.status === 'confirmed') return 'Đã xác nhận';
+  if (s.isGraded) return 'Đã chấm';
+  if ((s.returnCount ?? 0) > 0) return 'Đã nộp lại · Chờ chấm';
+  return 'Chờ chấm';
+}
+
+export function formatTimestampVi(ts?: { toDate?: () => Date } | null): string {
+  if (!ts || typeof ts.toDate !== 'function') return '';
+  try {
+    return new Intl.DateTimeFormat('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    }).format(ts.toDate());
+  } catch {
+    return '';
+  }
+}
+
 export interface GroupSummaryRow {
   groupId: number;
   shortTitle: string;
@@ -89,6 +112,7 @@ export interface AggregatedReport {
   // Extra helpers
   submittedCount: number;
   gradedCount: number;
+  returnedCount: number;
 }
 
 export function aggregateReportData(
@@ -115,12 +139,14 @@ export function aggregateReportData(
   let ratedFail = 0;
   let confirmedCount = 0;
   let gradedCount = 0;
+  let returnedCount = 0;
   let reflectionRelevantCount = 0;
   let reflectionNotRelevantCount = 0;
   let propagandaYesCount = 0;
   let propagandaNoCount = 0;
 
   for (const s of nonExempt) {
+    if (s.status === 'returned') returnedCount += 1;
     if (s.studyProvincialConf) participatedProvincial += 1;
     if (s.studyLocalConf) participatedLocal += 1;
     if (s.studyMakeupOrOther) participatedMakeup += 1;
@@ -240,6 +266,7 @@ export function aggregateReportData(
     questionStats,
     submittedCount: nonExempt.length,
     gradedCount,
+    returnedCount,
   };
 }
 
@@ -260,7 +287,10 @@ export function exportSummaryCsv(submissions: EvaluationSubmission[]): string {
     'Xếp loại',
     'Liên hệ vận dụng',
     'Tham gia tuyên truyền',
+    'Trạng thái phiếu',
     'Xác nhận hoàn thành',
+    'Số lần trả lại',
+    'Lý do trả lại / Yêu cầu bổ sung',
   ];
 
   const escape = (val: string | number) => `"${String(val).replace(/"/g, '""')}"`;
@@ -285,7 +315,10 @@ export function exportSummaryCsv(submissions: EvaluationSubmission[]): string {
         ? 'Chưa sát'
         : 'Chưa chấm',
     s.hasPropaganda ? 'Có minh chứng' : 'Chưa',
+    getSubmissionStatusLabel(s),
     s.isConfirmed ? 'Đã xác nhận' : 'Chưa xác nhận',
+    s.returnCount ?? 0,
+    s.returnReason ?? '',
   ]);
 
   return '\uFEFF' + [headers, ...rows].map((r) => r.map(escape).join(',')).join('\r\n');

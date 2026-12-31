@@ -10,6 +10,7 @@ interface TopBarProps {
   onChangeView: (view: AppView) => void;
   settings: ReportSettings;
   isAdminUnlocked: boolean;
+  mySubmissionReturned?: boolean;
   onRequestAdminLogin: () => void;
   onAdminLogout: () => void;
 }
@@ -19,6 +20,7 @@ export function TopBar({
   onChangeView,
   settings,
   isAdminUnlocked,
+  mySubmissionReturned = false,
   onRequestAdminLogin,
   onAdminLogout,
 }: TopBarProps) {
@@ -180,6 +182,12 @@ export function TopBar({
                 >
                   {item.locked && <Lock className="w-3.5 h-3.5 text-[#A8A29E]" />}
                   <span>{item.label}</span>
+                  {item.id === 'mine' && mySubmissionReturned && (
+                    <span
+                      title="Phiếu bị trả lại, cần bổ sung và nộp lại"
+                      className="w-2 h-2 rounded-full bg-[#B45309] shrink-0"
+                    />
+                  )}
                   {isActive && (
                     <span className="absolute left-0 right-0 -bottom-[10px] h-[2px] bg-[#8F1519]" />
                   )}
@@ -238,6 +246,12 @@ export function TopBar({
               >
                 {item.locked && <Lock className="w-3.5 h-3.5 text-[#A8A29E]" />}
                 <span>{item.label}</span>
+                {item.id === 'mine' && mySubmissionReturned && (
+                  <span
+                    title="Phiếu bị trả lại, cần bổ sung và nộp lại"
+                    className="w-2 h-2 rounded-full bg-[#B45309] shrink-0"
+                  />
+                )}
               </button>
             ))}
             <div className="pt-2 mt-2 border-t border-[#E5E0D8]">

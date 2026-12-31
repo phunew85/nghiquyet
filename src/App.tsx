@@ -20,6 +20,7 @@ import {
   GradeUpdateInput,
   OnlineSubmissionInput,
   removeSubmission,
+  returnSubmission,
   savePublicSubmission,
   saveReportSettings,
   saveSubmissionGrade,
@@ -161,7 +162,12 @@ function MainApp() {
   };
 
   const handlePublicSubmit = async (input: OnlineSubmissionInput) => {
-    const savedId = await savePublicSubmission(mySubId, input, Boolean(mySubmission));
+    const savedId = await savePublicSubmission(
+      mySubId,
+      input,
+      Boolean(mySubmission),
+      mySubmission?.status === 'returned'
+    );
     setMySubId(savedId);
     try {
       localStorage.setItem(MY_SUB_ID_KEY, savedId);
@@ -185,6 +191,16 @@ function MainApp() {
 
   const handleSaveGrade = async (submissionId: string, grade: GradeUpdateInput) => {
     await saveSubmissionGrade(submissionId, grade);
+    await refreshAdminData();
+    if (submissionId === mySubId) await refreshMySubmission(submissionId);
+  };
+
+  const handleReturnSubmission = async (
+    submissionId: string,
+    reason: string,
+    currentReturnCount = 0
+  ) => {
+    await returnSubmission(submissionId, reason, currentReturnCount);
     await refreshAdminData();
     if (submissionId === mySubId) await refreshMySubmission(submissionId);
   };
@@ -215,6 +231,7 @@ function MainApp() {
         onChangeView={navigateTo}
         settings={settings}
         isAdminUnlocked={isAdminUnlocked}
+        mySubmissionReturned={mySubmission?.status === 'returned'}
         onRequestAdminLogin={() => {
           setPendingViewAfterLogin('admin');
           setShowAdminModal(true);
@@ -270,6 +287,7 @@ function MainApp() {
             submissions={allSubmissions}
             settings={settings}
             onSaveGrade={handleSaveGrade}
+            onReturnSubmission={handleReturnSubmission}
             onCreatePaper={handleCreatePaper}
             onDeleteSubmission={handleDeleteSubmission}
             onSaveSettings={handleSaveSettings}

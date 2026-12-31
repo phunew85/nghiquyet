@@ -4,7 +4,7 @@ import { AnswerOption } from './data/questions';
 export type Classification = '' | 'tot' | 'dat' | 'chua_dat';
 export type ReflectionQuality = '' | 'relevant' | 'not_relevant';
 export type SubmissionSource = 'online' | 'paper';
-export type SubmissionStatus = 'submitted' | 'confirmed';
+export type SubmissionStatus = 'submitted' | 'confirmed' | 'returned';
 
 export interface EvaluationSubmission {
   id: string;
@@ -56,6 +56,12 @@ export interface EvaluationSubmission {
   confirmDay?: string;
   confirmMonth?: string;
   confirmYear?: string;
+
+  // Trả lại / Yêu cầu bổ sung và nộp lại
+  returnReason?: string;
+  returnedAt?: Timestamp | null;
+  resubmittedAt?: Timestamp | null;
+  returnCount?: number;
 
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;

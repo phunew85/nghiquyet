@@ -1,6 +1,14 @@
-import { CheckCircle2, Edit3, FileText, Lock, RotateCcw, XCircle } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Edit3,
+  FileText,
+  Lock,
+  RotateCcw,
+  XCircle,
+} from 'lucide-react';
 import { gradeAnswers, QUESTION_GROUPS, QUESTIONS, TOTAL_QUESTIONS } from '../data/questions';
-import { getClassificationLabel } from '../lib/stats';
+import { formatTimestampVi, getClassificationLabel } from '../lib/stats';
 import { EvaluationSubmission, ReportSettings } from '../types';
 
 interface MySubmissionViewProps {
@@ -51,6 +59,10 @@ export function MySubmissionView({
   }
 
   const summary = gradeAnswers(submission.answers || {});
+  const isReturned = submission.status === 'returned';
+  const isResubmitted =
+    submission.status === 'submitted' && !submission.isGraded && (submission.returnCount ?? 0) > 0;
+  const returnedAtText = formatTimestampVi(submission.returnedAt);
 
   return (
     <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -67,10 +79,14 @@ export function MySubmissionView({
             <button
               type="button"
               onClick={onEdit}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-[#1C1917] bg-white border border-[#D6D0C6] hover:bg-[#F5F2ED] rounded-md cursor-pointer"
+              className={`inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-md cursor-pointer ${
+                isReturned
+                  ? 'text-white bg-[#B45309] hover:bg-[#92400E]'
+                  : 'text-[#1C1917] bg-white border border-[#D6D0C6] hover:bg-[#F5F2ED]'
+              }`}
             >
               <Edit3 className="w-4 h-4" />
-              <span>Chỉnh sửa</span>
+              <span>{isReturned ? 'Bổ sung & nộp lại' : 'Chỉnh sửa'}</span>
             </button>
           )}
           <button
@@ -92,6 +108,45 @@ export function MySubmissionView({
         </div>
       </div>
 
+      {isReturned && (
+        <div className="bg-[#FFFBEB] border border-[#F59E0B] rounded-lg p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <AlertTriangle className="w-5 h-5 text-[#B45309] shrink-0 mt-0.5" />
+            <div className="space-y-1.5 min-w-0">
+              <div className="text-sm font-bold text-[#92400E]">
+                Phiếu bị trả lại — Yêu cầu bổ sung và nộp lại
+                {(submission.returnCount ?? 0) > 1 ? ` (Lần ${submission.returnCount})` : ''}
+              </div>
+              {returnedAtText && (
+                <div className="text-xs text-[#A16207]">Thời điểm trả lại: {returnedAtText}</div>
+              )}
+              <div className="text-sm text-[#78350F] leading-relaxed whitespace-pre-wrap">
+                <strong className="font-semibold">Lý do / Yêu cầu từ Cấp ủy:</strong>{' '}
+                {submission.returnReason || 'Phiếu chưa đạt yêu cầu quy định, đề nghị kiểm tra và bổ sung.'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onEdit}
+            className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-[#B45309] hover:bg-[#92400E] rounded-md cursor-pointer"
+          >
+            <Edit3 className="w-4 h-4" />
+            <span>Bổ sung & nộp lại ngay</span>
+          </button>
+        </div>
+      )}
+
+      {isResubmitted && (
+        <div className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg px-4 py-3 flex items-start gap-2.5 text-sm text-[#1E40AF]">
+          <CheckCircle2 className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
+          <span>
+            Đồng chí đã bổ sung và nộp lại phiếu sau yêu cầu trước đó. Phiếu đang chờ Cấp ủy kiểm
+            tra, chấm điểm lại.
+          </span>
+        </div>
+      )}
+
       {/* Summary metrics */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
@@ -106,24 +161,50 @@ export function MySubmissionView({
         <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
           <div className="text-xs text-[#57534E] mb-1">Tổng điểm Phần 3</div>
           <div className="text-2xl font-bold font-mono tabular-nums text-[#8F1519]">
-            {submission.isGraded ? `${submission.totalScore}/100` : 'Chờ chấm'}
+            {isReturned
+              ? 'Cần bổ sung'
+              : submission.isGraded
+                ? `${submission.totalScore}/100`
+                : 'Chờ chấm'}
           </div>
           <div className="text-xs text-[#78716C] mt-0.5">
-            {submission.isGraded
-              ? `HT: ${submission.scoreStudy} · NT: ${submission.scoreAwareness} · TT: ${submission.scorePropaganda}`
-              : 'Cấp ủy đang tổng hợp'}
+            {isReturned
+              ? 'Vui lòng sửa và nộp lại'
+              : submission.isGraded
+                ? `HT: ${submission.scoreStudy} · NT: ${submission.scoreAwareness} · TT: ${submission.scorePropaganda}`
+                : 'Cấp ủy đang tổng hợp'}
           </div>
         </div>
         <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
           <div className="text-xs text-[#57534E] mb-1">Xếp loại</div>
           <div className="text-lg font-bold text-[#1C1917] mt-1">
-            {submission.isGraded ? getClassificationLabel(submission.classification) : 'Chưa xếp loại'}
+            {isReturned
+              ? 'Chờ bổ sung'
+              : submission.isGraded
+                ? getClassificationLabel(submission.classification)
+                : 'Chưa xếp loại'}
           </div>
         </div>
         <div className="bg-white border border-[#E5E0D8] rounded-lg p-5">
-          <div className="text-xs text-[#57534E] mb-1">Xác nhận hoàn thành</div>
-          <div className="text-lg font-bold text-[#1C1917] mt-1">
-            {submission.isConfirmed ? 'Đã xác nhận' : 'Chưa xác nhận'}
+          <div className="text-xs text-[#57534E] mb-1">Trạng thái phiếu</div>
+          <div
+            className={`text-lg font-bold mt-1 ${
+              isReturned
+                ? 'text-[#B45309]'
+                : submission.isConfirmed
+                  ? 'text-[#166534]'
+                  : isResubmitted
+                    ? 'text-[#1D4ED8]'
+                    : 'text-[#1C1917]'
+            }`}
+          >
+            {isReturned
+              ? 'Trả lại bổ sung'
+              : submission.isConfirmed
+                ? 'Đã xác nhận'
+                : isResubmitted
+                  ? 'Đã nộp lại'
+                  : 'Chưa xác nhận'}
           </div>
         </div>
       </div>
