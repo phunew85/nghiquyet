@@ -3,6 +3,7 @@ import { getQuestionsByGroup, QUESTION_GROUPS, TOTAL_QUESTIONS } from '../../dat
 import { isFullyStudied } from '../../lib/stats';
 import { EvaluationSubmission, ReportSettings } from '../../types';
 import {
+  CheckboxMark,
   isLikelySubheading,
   MeasureHost,
   measureOuterHeight,
@@ -28,7 +29,7 @@ function DottedLines({ count }: { count: number }) {
 }
 
 function CheckBox({ checked }: { checked: boolean }) {
-  return <span className="doc-checkbox">{checked ? '×' : ''}</span>;
+  return <CheckboxMark checked={checked} />;
 }
 
 function InlineDots({ width }: { width: string }) {
@@ -84,10 +85,10 @@ function paraStyle(p: EssayParagraph, isFirstOnPage: boolean): React.CSSProperti
     textAlign: p.isHeading ? 'left' : 'justify',
     textIndent: p.isHeading || p.isContinuation ? '0' : '10mm',
     fontWeight: p.isHeading ? 700 : 400,
-    fontSize: '12pt',
-    lineHeight: 1.38,
-    marginTop: p.isHeading && !isFirstOnPage ? '8px' : '0',
-    marginBottom: p.isHeading ? '3px' : '5px',
+    fontSize: '11.5pt',
+    lineHeight: 1.32,
+    marginTop: p.isHeading && !isFirstOnPage ? '6px' : '0',
+    marginBottom: p.isHeading ? '2px' : '4px',
   };
 }
 
@@ -197,32 +198,32 @@ function QuizTablesPage3Content({
 function Muc3AndSignature({ submission }: { submission: EvaluationSubmission | null }) {
   const s = submission;
   return (
-    <div style={{ marginTop: '14px' }}>
+    <div style={{ marginTop: '10px' }}>
       <div
         style={{
           fontWeight: 700,
-          fontSize: '12pt',
+          fontSize: '11.5pt',
           textIndent: '10mm',
-          marginBottom: '6px',
+          marginBottom: '4px',
         }}
       >
         III. THAM GIA TUYÊN TRUYỀN CÁC VĂN BẢN CỦA ĐẢNG CHO NHÂN DÂN
       </div>
 
-      <div style={{ fontSize: '12pt', lineHeight: 1.48 }}>
-        <div style={{ textIndent: '10mm', marginBottom: '4px' }}>
+      <div style={{ fontSize: '11.5pt', lineHeight: 1.36 }}>
+        <div style={{ textIndent: '10mm', marginBottom: '2px' }}>
           <strong>1. Cách tham gia</strong> <i>(đánh dấu chéo vào ô phù hợp)</i>:
         </div>
-        <div className="doc-check-item" style={{ paddingLeft: '14mm', marginBottom: '4px' }}>
+        <div className="doc-check-item" style={{ paddingLeft: '14mm', marginBottom: '2px' }}>
           <CheckBox checked={Boolean(s?.propWithOrg)} />
           <span>Cùng cấp ủy, tổ chức đảng, cơ quan, đơn vị tuyên truyền;</span>
         </div>
-        <div className="doc-check-item" style={{ paddingLeft: '14mm', marginBottom: '8px' }}>
+        <div className="doc-check-item" style={{ paddingLeft: '14mm', marginBottom: '5px' }}>
           <CheckBox checked={Boolean(s?.propSelf)} />
           <span>Tự tuyên truyền.</span>
         </div>
 
-        <div style={{ textIndent: '10mm', marginBottom: '2px' }}>
+        <div style={{ textIndent: '10mm', marginBottom: '1px' }}>
           <strong>2. Hình thức tuyên truyền</strong>{' '}
           <i>(trực tiếp, trên báo chí, nền tảng số, mạng xã hội...)</i>:
         </div>
@@ -232,9 +233,9 @@ function Muc3AndSignature({ submission }: { submission: EvaluationSubmission | n
               paddingLeft: '10mm',
               whiteSpace: 'pre-wrap',
               textAlign: 'justify',
-              fontSize: '12pt',
-              lineHeight: 1.4,
-              marginBottom: '8px',
+              fontSize: '11.5pt',
+              lineHeight: 1.32,
+              marginBottom: '5px',
             }}
           >
             {renderFormattedInline(s.propMethod)}
@@ -243,7 +244,7 @@ function Muc3AndSignature({ submission }: { submission: EvaluationSubmission | n
           <DottedLines count={2} />
         )}
 
-        <div style={{ textIndent: '10mm', marginTop: '6px', marginBottom: '2px' }}>
+        <div style={{ textIndent: '10mm', marginTop: '4px', marginBottom: '1px' }}>
           <strong>3. Thời gian, địa điểm, đối tượng tuyên truyền:</strong>
         </div>
         {s?.propTimePlaceAudience ? (
@@ -252,8 +253,8 @@ function Muc3AndSignature({ submission }: { submission: EvaluationSubmission | n
               paddingLeft: '10mm',
               whiteSpace: 'pre-wrap',
               textAlign: 'justify',
-              fontSize: '12pt',
-              lineHeight: 1.4,
+              fontSize: '11.5pt',
+              lineHeight: 1.32,
             }}
           >
             {renderFormattedInline(s.propTimePlaceAudience)}
@@ -266,16 +267,16 @@ function Muc3AndSignature({ submission }: { submission: EvaluationSubmission | n
       <div
         className="doc-keep-together"
         style={{
-          marginTop: '24px',
+          marginTop: '14px',
           display: 'flex',
           justifyContent: 'flex-end',
           paddingRight: '10mm',
         }}
       >
-        <div style={{ textAlign: 'center', minWidth: '62mm', fontSize: '12.5pt' }}>
+        <div style={{ textAlign: 'center', minWidth: '62mm', fontSize: '12pt', lineHeight: 1.28 }}>
           <div style={{ fontWeight: 700 }}>Đảng viên thực hiện</div>
-          <div style={{ fontStyle: 'italic', fontSize: '11.5pt' }}>(Ký, ghi rõ họ và tên)</div>
-          <div style={{ height: '24mm' }} />
+          <div style={{ fontStyle: 'italic', fontSize: '11pt' }}>(Ký, ghi rõ họ và tên)</div>
+          <div style={{ height: '19mm' }} />
           <div style={{ fontWeight: 700 }}>{s?.fullName || ''}</div>
         </div>
       </div>
@@ -297,10 +298,10 @@ function findFittingPrefixCount(
   probeEl.style.textAlign = 'justify';
   probeEl.style.textIndent = isContinuation ? '0' : '10mm';
   probeEl.style.fontWeight = '400';
-  probeEl.style.fontSize = '12pt';
-  probeEl.style.lineHeight = '1.38';
+  probeEl.style.fontSize = '11.5pt';
+  probeEl.style.lineHeight = '1.32';
   probeEl.style.marginTop = '0';
-  probeEl.style.marginBottom = '5px';
+  probeEl.style.marginBottom = '4px';
 
   const measureText = (txt: string) => {
     probeEl.textContent = txt.replace(/\*\*/g, '');
@@ -394,10 +395,10 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
         probeEl.style.textAlign = p.isHeading ? 'left' : 'justify';
         probeEl.style.textIndent = p.isHeading || p.isContinuation ? '0' : '10mm';
         probeEl.style.fontWeight = p.isHeading ? '700' : '400';
-        probeEl.style.fontSize = '12pt';
-        probeEl.style.lineHeight = '1.38';
-        probeEl.style.marginTop = p.isHeading && !isFirstOnPage ? '8px' : '0';
-        probeEl.style.marginBottom = p.isHeading ? '3px' : '5px';
+        probeEl.style.fontSize = '11.5pt';
+        probeEl.style.lineHeight = '1.32';
+        probeEl.style.marginTop = p.isHeading && !isFirstOnPage ? '6px' : '0';
+        probeEl.style.marginBottom = p.isHeading ? '2px' : '4px';
         probeEl.textContent = p.text.replace(/\*\*/g, '');
         return measureOuterHeight(probeEl);
       };
@@ -959,9 +960,16 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
 
           <p style={{ textIndent: '10mm', marginBottom: '11px' }}>
             <strong>3. Tham gia tuyên truyền các văn bản của Đảng (tối đa 10 điểm):</strong> Đồng
-            chí <CheckBox checked={Boolean(s?.isGraded && s.hasPropaganda)} /> có{' '}
-            <CheckBox checked={Boolean(s?.isGraded && !s.hasPropaganda)} /> chưa tham gia tuyên
-            truyền nội dung đã học cho Nhân dân; minh chứng:{' '}
+            chí{' '}
+            <span className="doc-check-inline">
+              <CheckBox checked={Boolean(s?.isGraded && s.hasPropaganda)} />
+              <span>có</span>
+            </span>{' '}
+            <span className="doc-check-inline">
+              <CheckBox checked={Boolean(s?.isGraded && !s.hasPropaganda)} />
+              <span>chưa</span>
+            </span>{' '}
+            tham gia tuyên truyền nội dung đã học cho Nhân dân; minh chứng:{' '}
             {s?.propagandaEvidence ? (
               <span>{s.propagandaEvidence}</span>
             ) : (
@@ -975,12 +983,21 @@ export function EvaluationFormPrint({ submission, settings }: EvaluationFormPrin
             <strong>4. Tổng điểm:</strong>{' '}
             <strong>{s?.isGraded ? `${s.totalScore}` : '......'}/100 điểm.</strong> Xếp loại căn cứ
             đồng thời vào tổng điểm và minh chứng của từng tiêu chí:{' '}
-            <CheckBox checked={Boolean(s?.isGraded && s.classification === 'tot')} /> Tốt{' '}
+            <span className="doc-check-inline">
+              <CheckBox checked={Boolean(s?.isGraded && s.classification === 'tot')} />
+              <span>Tốt</span>
+            </span>{' '}
             <i>(từ 80 đến 100 điểm)</i>;{' '}
-            <CheckBox checked={Boolean(s?.isGraded && s.classification === 'dat')} /> Đạt yêu cầu{' '}
+            <span className="doc-check-inline">
+              <CheckBox checked={Boolean(s?.isGraded && s.classification === 'dat')} />
+              <span>Đạt yêu cầu</span>
+            </span>{' '}
             <i>(từ 70 đến dưới 80 điểm)</i>;{' '}
-            <CheckBox checked={Boolean(s?.isGraded && s.classification === 'chua_dat')} /> Chưa đạt
-            yêu cầu <i>(dưới 70 điểm)</i>.
+            <span className="doc-check-inline">
+              <CheckBox checked={Boolean(s?.isGraded && s.classification === 'chua_dat')} />
+              <span>Chưa đạt yêu cầu</span>
+            </span>{' '}
+            <i>(dưới 70 điểm)</i>.
           </p>
 
           <p style={{ textIndent: '10mm', marginBottom: '22px' }}>

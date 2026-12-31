@@ -34,6 +34,34 @@ export function SheetFrame({
 }
 
 /**
+ * Vector checkbox immune to inherited text-indent / line-height inside justified <p> tags.
+ * Keeps the × mark dead-center on both screen preview and laser/PDF print.
+ */
+export function CheckboxMark({ checked }: { checked: boolean }) {
+  return (
+    <span className="doc-checkbox" aria-hidden="true">
+      {checked ? (
+        <svg
+          width="9"
+          height="9"
+          viewBox="0 0 10 10"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          style={{ display: 'block', flexShrink: 0 }}
+        >
+          <path
+            d="M1.5 1.5L8.5 8.5M8.5 1.5L1.5 8.5"
+            stroke="#000000"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : null}
+    </span>
+  );
+}
+
+/**
  * Safely renders simple Markdown bold (**...**) into React <strong> nodes
  * and strips any unmatched asterisks so official printouts never show raw markup.
  */

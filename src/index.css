@@ -200,12 +200,25 @@
   width: 13px;
   height: 13px;
   border: 1px solid #000000;
+  background-color: #ffffff;
   font-size: 11px;
-  line-height: 1;
+  line-height: 0;
   font-weight: 700;
-  vertical-align: -1px;
-  margin-right: 4px;
+  text-indent: 0 !important;
+  letter-spacing: 0 !important;
+  vertical-align: -2px;
+  margin-right: 3px;
   flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 0;
+}
+
+.doc-check-inline {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  text-indent: 0 !important;
+  vertical-align: baseline;
 }
 
 .doc-check-item {
@@ -215,6 +228,7 @@
   align-items: start;
   text-align: justify;
   padding-left: 6mm;
+  text-indent: 0;
 }
 
 .doc-check-item .doc-checkbox {
