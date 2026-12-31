@@ -101,7 +101,7 @@ export function PrintCenterView({
                   : 'bg-[#F5F2ED] text-[#44403C] hover:bg-[#EAE5DC]'
               }`}
             >
-              Báo cáo & Phụ lục (4 trang A4)
+              Báo cáo & Phụ lục (A4)
             </button>
             <button
               type="button"
