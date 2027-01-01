@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { AdminPasswordModal } from './components/AdminPasswordModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -26,6 +26,7 @@ import {
   removeSubmission,
   returnSubmission,
   saveContest,
+  SavedPublicSubmission,
   savePublicSubmission,
   saveReportSettings,
   saveSubmissionGrade,
@@ -95,6 +96,7 @@ function MainApp() {
   });
   const [mySubmission, setMySubmission] = useState<EvaluationSubmission | null>(null);
   const [myLoading, setMyLoading] = useState(false);
+  const skipNextMyRefreshIdRef = useRef<string | null>(null);
 
   // Admin password-protected state
   const [isAdminUnlocked, setIsAdminUnlocked] = useState<boolean>(() => {
@@ -173,7 +175,12 @@ function MainApp() {
   }, []);
 
   useEffect(() => {
-    if (mySubId) void refreshMySubmission(mySubId);
+    if (!mySubId) return;
+    if (skipNextMyRefreshIdRef.current === mySubId) {
+      skipNextMyRefreshIdRef.current = null;
+      return;
+    }
+    void refreshMySubmission(mySubId);
   }, [mySubId, refreshMySubmission]);
 
   // Load all submissions when admin is unlocked
@@ -279,25 +286,43 @@ function MainApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handlePublicSubmit = async (input: OnlineSubmissionInput) => {
-    const isEditingReturned =
-      mySubmission?.status === 'returned' &&
-      (mySubmission.contestId || DEFAULT_CONTEST_ID) === (input.contestId || DEFAULT_CONTEST_ID);
-    const savedId = await savePublicSubmission(
+  const handlePublicSubmit = async (
+    input: OnlineSubmissionInput
+  ): Promise<SavedPublicSubmission> => {
+    const sameContest =
+      (mySubmission?.contestId || DEFAULT_CONTEST_ID) === (input.contestId || DEFAULT_CONTEST_ID);
+    const samePerson =
+      (mySubmission?.fullName || '').trim().toLowerCase() ===
+      (input.fullName || '').trim().toLowerCase();
+    const isEditingReturned = mySubmission?.status === 'returned' && sameContest && samePerson;
+
+    const saved = await savePublicSubmission(
       isEditingReturned ? mySubId : '',
       input,
       Boolean(isEditingReturned),
       Boolean(isEditingReturned)
     );
-    setMySubId(savedId);
+
+    // Immediately show saved snapshot & prevent redundant getDoc effect from racing.
+    skipNextMyRefreshIdRef.current = saved.id;
+    setMySubmission(saved.submission);
+    setMySubId(saved.id);
     try {
-      localStorage.setItem(MY_SUB_ID_KEY, savedId);
+      localStorage.setItem(MY_SUB_ID_KEY, saved.id);
     } catch {
       // ignore
     }
+
+    // Clear persisted exam timer so countdown stops immediately after saving.
     clearExamSession();
-    await refreshMySubmission(savedId);
-    if (isAdminUnlocked) await refreshAdminData();
+
+    // Background refreshes must never turn a successful save into a submit error.
+    if (isAdminUnlocked) {
+      void refreshAdminData().catch((err) => {
+        console.warn('Background admin refresh failed after save:', err);
+      });
+    }
+    return saved;
   };
 
   const handleStartNew = () => {
@@ -474,28 +499,38 @@ function MainApp() {
           />
         )}
 
-        {activeView === 'exam' && (
-          <ExamView
-            settings={settings}
-            contest={
-              examSession
-                ? allContests.find((c) => c.id === examSession.contestId) || selectedContest
-                : selectedContest
-            }
-            registration={examSession?.registration || null}
-            startedAtMs={examSession?.startedAtMs || null}
-            existingSubmission={mySubmission}
-            onSubmit={handlePublicSubmit}
-            onGoHome={() => {
-              setActiveView('home');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onGoMine={() => {
-              setActiveView('mine');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        )}
+        {activeView === 'exam' && (() => {
+          const activeExamContest = examSession
+            ? allContests.find((c) => c.id === examSession.contestId) || selectedContest
+            : selectedContest;
+          const matchingExisting =
+            mySubmission &&
+            examSession &&
+            (mySubmission.contestId || DEFAULT_CONTEST_ID) === activeExamContest.id &&
+            mySubmission.fullName.trim().toLowerCase() ===
+              examSession.registration.fullName.trim().toLowerCase()
+              ? mySubmission
+              : null;
+
+          return (
+            <ExamView
+              settings={settings}
+              contest={activeExamContest}
+              registration={examSession?.registration || null}
+              startedAtMs={examSession?.startedAtMs || null}
+              existingSubmission={matchingExisting}
+              onSubmit={handlePublicSubmit}
+              onGoHome={() => {
+                setActiveView('home');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onGoMine={() => {
+                setActiveView('mine');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          );
+        })()}
 
         {activeView === 'mine' && (
           <MySubmissionView

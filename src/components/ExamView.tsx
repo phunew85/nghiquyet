@@ -25,7 +25,11 @@ import {
   flattenContestQuestions,
   QUESTION_TYPE_LABELS,
 } from '../lib/contests';
-import { OnlineSubmissionInput } from '../lib/firestoreService';
+import {
+  describeSubmissionSaveError,
+  OnlineSubmissionInput,
+  SavedPublicSubmission,
+} from '../lib/firestoreService';
 import { formatTimestampVi } from '../lib/stats';
 import {
   Contest,
@@ -43,7 +47,7 @@ interface ExamViewProps {
   registration: ExamRegistrationInfo | null;
   startedAtMs: number | null;
   existingSubmission: EvaluationSubmission | null;
-  onSubmit: (input: OnlineSubmissionInput) => Promise<void>;
+  onSubmit: (input: OnlineSubmissionInput) => Promise<SavedPublicSubmission>;
   onGoHome: () => void;
   onGoMine: () => void;
 }
@@ -127,19 +131,26 @@ export function ExamView({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submittedDone, setSubmittedDone] = useState(false);
+  const [submittedSnapshot, setSubmittedSnapshot] = useState<EvaluationSubmission | null>(null);
+  const [submittedForStartMs, setSubmittedForStartMs] = useState<number | null>(null);
 
   const isLocked = existingSubmission?.status === 'confirmed';
   const isReturned = existingSubmission?.status === 'returned';
   const returnedAtText = formatTimestampVi(existingSubmission?.returnedAt);
 
-  // Sync draft when switching contest
+  // Sync draft when switching contest OR starting a brand new attempt.
+  // Do NOT clear submittedDone when startedAtMs turns null right after submitting!
   useEffect(() => {
     setStepIdx(0);
     setErrorMsg(null);
-    setSubmittedDone(false);
-  }, [contest.id]);
+    if (startedAtMs && submittedForStartMs && startedAtMs !== submittedForStartMs) {
+      setSubmittedDone(false);
+      setSubmittedSnapshot(null);
+      setSubmittedForStartMs(null);
+    }
+  }, [contest.id, startedAtMs, submittedForStartMs]);
 
-  // Hydrate when editing a returned / existing submission of same contest
+  // Hydrate when editing a returned / existing submission of same contest & person
   useEffect(() => {
     if (existingSubmission && (existingSubmission.contestId || 'default_party_36') === contest.id) {
       if (existingSubmission.answers) setAnswers36({ ...existingSubmission.answers });
@@ -249,6 +260,81 @@ export function ExamView({
 
   const clampedStepIdx = Math.min(Math.max(0, stepIdx), Math.max(0, steps.length - 1));
 
+  // POST-SUBMISSION CONFIRMATION — MUST run before !isContestOpen and !registration/!startedAtMs
+  // because clearing the exam session immediately after save removes registration & startedAtMs.
+  const confirmedSub = submittedSnapshot || existingSubmission;
+  if (submittedDone && confirmedSub) {
+    return (
+      <div className="max-w-[780px] mx-auto px-4 sm:px-6 py-12">
+        <div className="bg-white border border-[#E5E0D8] rounded-xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-[#166534] via-[#D4AF37] to-[#166534]" />
+          <div className="p-8 sm:p-10 text-center space-y-6">
+            <div className="w-14 h-14 mx-auto rounded-full bg-[#F0FDF4] border border-[#BBF7D0] flex items-center justify-center">
+              <CheckCircle2 className="w-7 h-7 text-[#166534]" />
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#78716C] mb-1">
+                {contest.title}
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-bold text-[#1C1917]">
+                Đã nộp bài thi thành công
+              </h1>
+              <p className="text-sm text-[#57534E] mt-2 max-w-md mx-auto">
+                Hệ thống đã ghi nhận bài làm của thí sinh{' '}
+                <strong className="text-[#1C1917]">{confirmedSub.fullName}</strong>.
+                Mã phiếu: <strong className="font-mono text-[#8F1519]">{confirmedSub.id}</strong>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 border-y border-[#E5E0D8] py-5">
+              <div>
+                <div className="text-xs text-[#57534E] mb-1">Số câu đã trả lời</div>
+                <div className="text-2xl font-bold font-mono tabular-nums text-[#1C1917]">
+                  {confirmedSub.answeredCount}/{totalQs}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#57534E] mb-1">
+                  {isParty36 ? 'Trả lời đúng' : 'Điểm tự động'}
+                </div>
+                <div className="text-2xl font-bold font-mono tabular-nums text-[#8F1519]">
+                  {isParty36
+                    ? `${confirmedSub.correctCount}/${TOTAL_QUESTIONS}`
+                    : `${confirmedSub.autoScore ?? 0}/${confirmedSub.maxAutoScore ?? contest.maxScore}`}
+                </div>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <div className="text-xs text-[#57534E] mb-1">Trạng thái chấm</div>
+                <div className="text-base font-semibold text-[#1C1917] mt-1">
+                  {confirmedSub.isConfirmed ? 'Đã xác nhận' : 'Chờ Cấp ủy chấm'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={onGoMine}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-lg cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Xem kết quả & In phiếu dự thi</span>
+              </button>
+              <button
+                type="button"
+                onClick={onGoHome}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-[#1C1917] bg-[#F5F2ED] border border-[#E5E0D8] rounded-lg cursor-pointer"
+              >
+                <Home className="w-4 h-4" />
+                <span>Về Trang chủ</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // If exam portal is locked
   if (!isContestOpen) {
     return (
@@ -338,79 +424,6 @@ export function ExamView({
     );
   }
 
-  // POST-SUBMISSION CONFIRMATION
-  if (submittedDone && existingSubmission) {
-    return (
-      <div className="max-w-[780px] mx-auto px-4 sm:px-6 py-12">
-        <div className="bg-white border border-[#E5E0D8] rounded-xl overflow-hidden">
-          <div className="h-1 bg-gradient-to-r from-[#166534] via-[#D4AF37] to-[#166534]" />
-          <div className="p-8 sm:p-10 text-center space-y-6">
-            <div className="w-14 h-14 mx-auto rounded-full bg-[#F0FDF4] border border-[#BBF7D0] flex items-center justify-center">
-              <CheckCircle2 className="w-7 h-7 text-[#166534]" />
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#78716C] mb-1">
-                {contest.title}
-              </p>
-              <h1 className="text-2xl sm:text-3xl font-bold text-[#1C1917]">
-                Đã nộp bài thi thành công
-              </h1>
-              <p className="text-sm text-[#57534E] mt-2 max-w-md mx-auto">
-                Hệ thống đã ghi nhận bài làm của thí sinh{' '}
-                <strong className="text-[#1C1917]">{existingSubmission.fullName}</strong>.
-                Mã phiếu: <strong className="font-mono text-[#8F1519]">{existingSubmission.id}</strong>
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 border-y border-[#E5E0D8] py-5">
-              <div>
-                <div className="text-xs text-[#57534E] mb-1">Số câu đã trả lời</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-[#1C1917]">
-                  {existingSubmission.answeredCount}/{totalQs}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-[#57534E] mb-1">
-                  {isParty36 ? 'Trả lời đúng' : 'Điểm tự động'}
-                </div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-[#8F1519]">
-                  {isParty36
-                    ? `${existingSubmission.correctCount}/${TOTAL_QUESTIONS}`
-                    : `${existingSubmission.autoScore ?? 0}/${existingSubmission.maxAutoScore ?? contest.maxScore}`}
-                </div>
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <div className="text-xs text-[#57534E] mb-1">Trạng thái chấm</div>
-                <div className="text-base font-semibold text-[#1C1917] mt-1">
-                  {existingSubmission.isConfirmed ? 'Đã xác nhận' : 'Chờ Cấp ủy chấm'}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={onGoMine}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-lg cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-                <span>Xem kết quả & In phiếu dự thi</span>
-              </button>
-              <button
-                type="button"
-                onClick={onGoHome}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-[#1C1917] bg-[#F5F2ED] border border-[#E5E0D8] rounded-lg cursor-pointer"
-              >
-                <Home className="w-4 h-4" />
-                <span>Về Trang chủ</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const handleToggleMultiChoice = (q: ContestQuestion, optKey: string) => {
     if (answersFrozen) return;
     const current = (customAnswers[q.id] || '')
@@ -459,7 +472,12 @@ export function ExamView({
   };
 
   const handleSubmit = async () => {
+    if (submitting) return;
     setErrorMsg(null);
+    if (!registration.fullName.trim()) {
+      setErrorMsg('Thiếu họ và tên thí sinh. Vui lòng quay lại Trang chủ kiểm tra thông tin đăng ký.');
+      return;
+    }
     if (!isTimeUp && unansweredCount > 0) {
       if (isParty36) {
         handleJumpFirstUnanswered();
@@ -481,7 +499,7 @@ export function ExamView({
 
     setSubmitting(true);
     try {
-      await onSubmit({
+      const saved = await onSubmit({
         fullName: registration.fullName,
         positionUnit: registration.positionUnit,
         partyCell: registration.partyCell,
@@ -512,11 +530,13 @@ export function ExamView({
       } catch {
         // ignore
       }
+      setSubmittedForStartMs(startedAtMs);
+      setSubmittedSnapshot(saved.submission);
       setSubmittedDone(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      console.error(err);
-      setErrorMsg('Không thể lưu bài làm lên hệ thống. Vui lòng thử lại.');
+      console.error('Submit exam failed:', err);
+      setErrorMsg(describeSubmissionSaveError(err));
     } finally {
       setSubmitting(false);
     }

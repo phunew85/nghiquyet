@@ -49,6 +49,49 @@ function clampNum(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Number(val.toFixed(2))));
 }
 
+function clampInt(val: number, min: number, max: number): number {
+  if (!Number.isFinite(val)) return min;
+  return Math.min(max, Math.max(min, Math.round(val)));
+}
+
+export function describeSubmissionSaveError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error || '');
+  let inner = raw;
+  try {
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (parsed && typeof parsed.error === 'string') {
+      inner = parsed.error;
+    }
+  } catch {
+    // not a JSON-wrapped error
+  }
+  const lower = inner.toLowerCase();
+  if (raw === 'VALIDATION_EMPTY_NAME' || lower.includes('validation_empty_name')) {
+    return 'Họ và tên thí sinh không được để trống. Vui lòng quay lại Trang chủ kiểm tra thông tin.';
+  }
+  if (lower.includes('quota') || lower.includes('resource-exhausted')) {
+    return 'Hệ thống đã tạm chạm hạn mức lưu trữ trong ngày. Vui lòng thử lại sau hoặc báo Cấp ủy hỗ trợ.';
+  }
+  if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+    return 'Không thể lưu bài do dữ liệu gửi lên chưa hợp lệ hoặc thiếu quyền ghi. Vui lòng kiểm tra lại họ tên, câu trả lời và thử nộp lại.';
+  }
+  if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
+    return 'Kết nối mạng không ổn định hoặc tạm mất kết nối tới hệ thống. Bài làm vẫn được lưu nháp trên máy, vui lòng thử nộp lại.';
+  }
+  if (lower.includes('not-found') || lower.includes('no document to update')) {
+    return 'Không tìm thấy phiếu cũ để cập nhật. Vui lòng thử nộp lại để hệ thống tạo phiếu mới.';
+  }
+  if (lower.includes('invalid-argument')) {
+    return 'Nội dung bài làm có trường vượt quá giới hạn ký tự cho phép. Vui lòng rút gọn và thử nộp lại.';
+  }
+  return 'Không thể lưu bài làm lên hệ thống. Vui lòng kiểm tra kết nối mạng và thử lại.';
+}
+
+export interface SavedPublicSubmission {
+  id: string;
+  submission: EvaluationSubmission;
+}
+
 export function generateSubmissionId(prefix = 'sub'): string {
   const rand =
     typeof crypto !== 'undefined' && crypto.randomUUID
@@ -138,22 +181,57 @@ export async function savePublicSubmission(
   input: OnlineSubmissionInput,
   isExisting: boolean,
   isResubmittingReturned = false
-): Promise<string> {
-  const targetId = isExisting && submissionId ? submissionId : generateSubmissionId('sub');
+): Promise<SavedPublicSubmission> {
+  const safeFullName = clampStr(input.fullName, 120);
+  if (!safeFullName) {
+    throw new Error('VALIDATION_EMPTY_NAME');
+  }
+
+  let shouldUpdateExisting = Boolean(isExisting && submissionId);
+  let targetId = shouldUpdateExisting ? submissionId : generateSubmissionId('sub');
+
+  // If trying to update a previously returned submission, ensure it still exists
+  // and conforms to required immutable ownership/source/timestamp fields.
+  if (shouldUpdateExisting) {
+    try {
+      const existingSnap = await getDoc(doc(db, 'submissions', targetId));
+      if (!existingSnap.exists()) {
+        shouldUpdateExisting = false;
+        targetId = generateSubmissionId('sub');
+      } else {
+        const existingData = existingSnap.data() as Record<string, unknown>;
+        if (
+          existingData.source !== 'online' ||
+          typeof existingData.ownerId !== 'string' ||
+          !existingData.ownerId ||
+          !existingData.createdAt
+        ) {
+          shouldUpdateExisting = false;
+          targetId = generateSubmissionId('sub');
+        }
+      }
+    } catch {
+      // If pre-check read fails (e.g. flaky network), still try creating/updating safely
+      // and fall back cleanly below if update reports not-found.
+    }
+  }
+
   const path = `submissions/${targetId}`;
   const isCustom =
     input.formTemplate === 'standard_exam' || input.formTemplate === 'survey_assessment';
 
-  const cleanedAnswers = cleanAnswersMap(input.answers || {});
+  const cleanedAnswers = isCustom ? {} : cleanAnswersMap(input.answers || {});
   let correctCount = 0;
   let answeredCount = 0;
   let autoScore = 0;
   let maxAutoScore = 0;
-  let cleanCustomAnswers: Record<string, string> = {};
+  const cleanCustomAnswers: Record<string, string> = {};
 
   if (isCustom && input.contestSections && input.contestSections.length > 0) {
     const rawCustom = input.customAnswers || {};
-    const keys = Object.keys(rawCustom).slice(0, 150);
+    const keys = Object.keys(rawCustom)
+      .filter((k) => k.trim().length > 0)
+      .slice(0, 150);
     for (const k of keys) {
       cleanCustomAnswers[k] = String(rawCustom[k] ?? '').slice(0, 4000);
     }
@@ -170,10 +248,21 @@ export async function savePublicSubmission(
     maxAutoScore = QUESTIONS.length;
   }
 
+  const safeStartedAtMs = clampInt(Number(input.startedAtMs) || 0, 0, 4102444800000);
+  const safeSubmittedAtMs = clampInt(Date.now(), 0, 4102444800000);
+  const safePartyCell = clampStr(input.partyCell || 'Chi bộ 1', 120) || 'Chi bộ 1';
+  const safeContestId = clampStr(input.contestId || DEFAULT_CONTEST_ID, 128) || DEFAULT_CONTEST_ID;
+  const safeFormTemplate: FormTemplateType =
+    input.formTemplate === 'standard_exam' ||
+    input.formTemplate === 'survey_assessment' ||
+    input.formTemplate === 'party_awareness_36'
+      ? input.formTemplate
+      : 'party_awareness_36';
+
   const sharedFields: Record<string, unknown> = {
-    fullName: clampStr(input.fullName, 120),
+    fullName: safeFullName,
     positionUnit: clampStr(input.positionUnit, 200),
-    partyCell: clampStr(input.partyCell || 'Chi bộ 1', 120),
+    partyCell: safePartyCell,
     email: clampStr(input.email, 160),
     studyProvincialConf: Boolean(input.studyProvincialConf),
     studyProvincialLocation: clampStr(input.studyProvincialLocation, 200),
@@ -191,19 +280,61 @@ export async function savePublicSubmission(
     propSelf: Boolean(input.propSelf),
     propMethod: (input.propMethod ?? '').trim().slice(0, 1000),
     propTimePlaceAudience: (input.propTimePlaceAudience ?? '').trim().slice(0, 1000),
-    contestId: clampStr(input.contestId || DEFAULT_CONTEST_ID, 128),
+    contestId: safeContestId,
     contestTitle: clampStr(input.contestTitle || '', 240),
-    formTemplate: input.formTemplate || 'party_awareness_36',
-    startedAtMs: clampNum(input.startedAtMs || 0, 0, 4102444800000),
-    submittedAtMs: Date.now(),
+    formTemplate: safeFormTemplate,
+    startedAtMs: safeStartedAtMs,
+    submittedAtMs: safeSubmittedAtMs,
     customAnswers: cleanCustomAnswers,
     autoScore: clampNum(autoScore, 0, 1000),
     maxAutoScore: clampNum(maxAutoScore, 0, 1000),
     updatedAt: serverTimestamp(),
   };
 
+  const buildLocalSnapshot = (finalId: string): EvaluationSubmission => ({
+    id: finalId,
+    ownerId: finalId,
+    source: 'online',
+    fullName: safeFullName,
+    positionUnit: clampStr(input.positionUnit, 200),
+    partyCell: safePartyCell,
+    email: clampStr(input.email, 160),
+    studyProvincialConf: Boolean(input.studyProvincialConf),
+    studyProvincialLocation: clampStr(input.studyProvincialLocation, 200),
+    studyLocalConf: Boolean(input.studyLocalConf),
+    studyLocalTime: clampStr(input.studyLocalTime, 100),
+    studyLocalLocation: clampStr(input.studyLocalLocation, 200),
+    studyMakeupOrOther: Boolean(input.studyMakeupOrOther),
+    studyMakeupTime: clampStr(input.studyMakeupTime, 100),
+    studyMakeupLocation: clampStr(input.studyMakeupLocation, 200),
+    answers: cleanedAnswers,
+    correctCount: clampNum(correctCount, 0, 150),
+    answeredCount: clampNum(answeredCount, 0, 150),
+    practiceReflection: (input.practiceReflection ?? '').trim().slice(0, 8000),
+    propWithOrg: Boolean(input.propWithOrg),
+    propSelf: Boolean(input.propSelf),
+    propMethod: (input.propMethod ?? '').trim().slice(0, 1000),
+    propTimePlaceAudience: (input.propTimePlaceAudience ?? '').trim().slice(0, 1000),
+    contestId: safeContestId,
+    contestTitle: clampStr(input.contestTitle || '', 240),
+    formTemplate: safeFormTemplate,
+    startedAtMs: safeStartedAtMs,
+    submittedAtMs: safeSubmittedAtMs,
+    customAnswers: cleanCustomAnswers,
+    autoScore: clampNum(autoScore, 0, 1000),
+    maxAutoScore: clampNum(maxAutoScore, 0, 1000),
+    status: 'submitted',
+    isGraded: false,
+    scoreStudy: 0,
+    scoreAwareness: 0,
+    scorePropaganda: 0,
+    totalScore: 0,
+    classification: '',
+    isConfirmed: false,
+  });
+
   try {
-    if (isExisting) {
+    if (shouldUpdateExisting) {
       await updateDoc(
         doc(db, 'submissions', targetId),
         isResubmittingReturned
@@ -213,6 +344,10 @@ export async function savePublicSubmission(
               isGraded: false,
               isConfirmed: false,
               classification: '',
+              scoreStudy: 0,
+              scoreAwareness: 0,
+              scorePropaganda: 0,
+              totalScore: 0,
               resubmittedAt: serverTimestamp(),
             }
           : sharedFields
@@ -233,9 +368,16 @@ export async function savePublicSubmission(
         createdAt: serverTimestamp(),
       });
     }
-    return targetId;
+    return {
+      id: targetId,
+      submission: buildLocalSnapshot(targetId),
+    };
   } catch (error) {
-    handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(
+      error,
+      shouldUpdateExisting ? OperationType.UPDATE : OperationType.CREATE,
+      path
+    );
   }
 }
 
