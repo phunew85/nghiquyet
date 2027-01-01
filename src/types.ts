@@ -179,6 +179,9 @@ export interface ReportSettings {
   isExamOpen?: boolean;
   examLockMessage?: string;
   examDurationMinutes?: number;
+  examDeadlineIso?: string;
+  examDeadlineWarningHours?: number;
+  examDeadlineMessage?: string;
   activeContestId?: string;
 
   updatedAt?: Timestamp | null;
@@ -217,6 +220,9 @@ export const DEFAULT_REPORT_SETTINGS: ReportSettings = {
   examLockMessage:
     'Đợt tổ chức nghiên cứu, học tập và kiểm tra nhận thức hiện đã kết thúc theo quy định. Đề nghị các đồng chí liên hệ Cấp ủy để được hướng dẫn.',
   examDurationMinutes: 60,
+  examDeadlineIso: '',
+  examDeadlineWarningHours: 24,
+  examDeadlineMessage: '',
   activeContestId: DEFAULT_CONTEST_ID,
 };
 

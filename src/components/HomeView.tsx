@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import partyPortalHero from '../assets/images/party_portal_hero_1798756281182.jpg';
 import { FORM_TEMPLATE_LABELS, QUESTION_TYPE_LABELS } from '../lib/contests';
+import { getDeadlineStatus } from '../lib/deadline';
 import {
   Contest,
   EvaluationSubmission,
@@ -46,8 +47,16 @@ interface HomeViewProps {
   initialRegistration: ExamRegistrationInfo;
   mySubmission: EvaluationSubmission | null;
   hasActiveTimer: boolean;
-  onStartExam: (info: ExamRegistrationInfo, contest: Contest) => void;
+  onStartExam: (
+    info: ExamRegistrationInfo,
+    contest: Contest
+  ) => Promise<{
+    allowed: boolean;
+    blockedSubmission?: EvaluationSubmission;
+    message?: string;
+  }>;
   onResumeExam: () => void;
+  onOpenExistingSubmission: (sub: EvaluationSubmission) => void;
   onLookupResult: (keyword: string) => void;
   onGoMine: () => void;
 }
@@ -62,6 +71,7 @@ export function HomeView({
   hasActiveTimer,
   onStartExam,
   onResumeExam,
+  onOpenExistingSubmission,
   onLookupResult,
   onGoMine,
 }: HomeViewProps) {
@@ -73,7 +83,14 @@ export function HomeView({
     partyCell: initialRegistration.partyCell || defaultBranch,
   }));
   const [formError, setFormError] = useState<string | null>(null);
+  const [blockedSubmission, setBlockedSubmission] = useState<EvaluationSubmission | null>(null);
+  const [checkingDuplicate, setCheckingDuplicate] = useState(false);
   const [lookupText, setLookupText] = useState('');
+
+  const deadlineStatus = useMemo(
+    () => getDeadlineStatus(settings, Date.now()),
+    [settings]
+  );
 
   useEffect(() => {
     setInfo((prev) => ({
@@ -86,6 +103,11 @@ export function HomeView({
         prev.studyProvincialLocation || initialRegistration.studyProvincialLocation,
     }));
   }, [initialRegistration, defaultBranch]);
+
+  useEffect(() => {
+    setFormError(null);
+    setBlockedSubmission(null);
+  }, [selectedContest.id]);
 
   const isParty36 = selectedContest.formTemplate === 'party_awareness_36';
   const isContestOpen =
@@ -132,9 +154,11 @@ export function HomeView({
     [selectedContest.rulesText]
   );
 
-  const handleStartClick = (e: React.FormEvent) => {
+  const handleStartClick = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (checkingDuplicate) return;
     setFormError(null);
+    setBlockedSubmission(null);
     if (!isContestOpen) {
       setFormError('Cuộc thi hiện đã tạm khóa tiếp nhận bài thi.');
       return;
@@ -156,7 +180,18 @@ export function HomeView({
       setFormError('Vui lòng đánh dấu ít nhất một hình thức tham gia học tập, quán triệt.');
       return;
     }
-    onStartExam(info, selectedContest);
+    setCheckingDuplicate(true);
+    try {
+      const result = await onStartExam(info, selectedContest);
+      if (!result.allowed) {
+        setFormError(
+          result.message || 'Họ và tên này đã hoàn thành bài thi, không thể thi lại lần mới.'
+        );
+        setBlockedSubmission(result.blockedSubmission || null);
+      }
+    } finally {
+      setCheckingDuplicate(false);
+    }
   };
 
   const handleLookupSubmit = (e: React.FormEvent) => {
@@ -253,6 +288,22 @@ export function HomeView({
                   <FileText className="w-4 h-4 text-[#FDE047]" />
                   <span>{FORM_TEMPLATE_LABELS[selectedContest.formTemplate]}</span>
                 </span>
+                {deadlineStatus && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 font-semibold ${
+                      deadlineStatus.level === 'overdue'
+                        ? 'text-[#FCA5A5]'
+                        : 'text-[#FDE047]'
+                    }`}
+                  >
+                    <Clock className="w-4 h-4" />
+                    <span>
+                      {deadlineStatus.level === 'overdue'
+                        ? `Đã quá hạn cuối: ${deadlineStatus.formatted}`
+                        : `Hạn cuối nộp bài: ${deadlineStatus.formatted}`}
+                    </span>
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -337,10 +388,41 @@ export function HomeView({
                   </div>
                 ) : (
                   <form onSubmit={handleStartClick} className="space-y-4">
+                    {deadlineStatus && (
+                      <div
+                        className={`flex items-start gap-2 text-xs rounded-lg border px-3.5 py-2.5 leading-relaxed ${
+                          deadlineStatus.level === 'overdue'
+                            ? 'bg-[#FEF2F2] border-[#FCA5A5] text-[#991B1B]'
+                            : deadlineStatus.level === 'urgent'
+                              ? 'bg-[#FFF7ED] border-[#FDBA74] text-[#9A3412]'
+                              : 'bg-[#FFFBEB] border-[#FCD34D] text-[#92400E]'
+                        }`}
+                      >
+                        <Clock className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>
+                          {deadlineStatus.level === 'overdue'
+                            ? `Đã quá hạn cuối nộp bài (${deadlineStatus.formatted}).`
+                            : `Hạn cuối nộp bài: ${deadlineStatus.formatted} (còn ${deadlineStatus.remainingLabel}).`}
+                        </span>
+                      </div>
+                    )}
+
                     {formError && (
-                      <div className="flex items-start gap-2 text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3.5 py-2.5">
-                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                        <span>{formError}</span>
+                      <div className="space-y-2 text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3.5 py-3">
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span className="leading-relaxed">{formError}</span>
+                        </div>
+                        {blockedSubmission && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenExistingSubmission(blockedSubmission)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Xem kết quả & In phiếu của đồng chí</span>
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -351,7 +433,13 @@ export function HomeView({
                       <input
                         type="text"
                         value={info.fullName}
-                        onChange={(e) => setInfo((p) => ({ ...p, fullName: e.target.value }))}
+                        onChange={(e) => {
+                          setInfo((p) => ({ ...p, fullName: e.target.value }));
+                          if (blockedSubmission) {
+                            setBlockedSubmission(null);
+                            setFormError(null);
+                          }
+                        }}
                         placeholder="Ví dụ: Nguyễn Văn An"
                         className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D6D0C6] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8F1519]/20 focus:border-[#8F1519]"
                       />
@@ -519,14 +607,20 @@ export function HomeView({
 
                     <button
                       type="submit"
-                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-lg transition-colors cursor-pointer"
+                      disabled={checkingDuplicate}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-lg transition-colors cursor-pointer disabled:opacity-60"
                     >
-                      <span>Bắt đầu vào thi ({durationMinutes} phút)</span>
-                      <ArrowRight className="w-4 h-4" />
+                      <span>
+                        {checkingDuplicate
+                          ? 'Đang kiểm tra hồ sơ dự thi...'
+                          : `Bắt đầu vào thi (${durationMinutes} phút)`}
+                      </span>
+                      {!checkingDuplicate && <ArrowRight className="w-4 h-4" />}
                     </button>
 
-                    <p className="text-[11px] text-center text-[#78716C]">
-                      Không cần tài khoản đăng nhập. Đồng hồ chỉ chạy sau khi nhấn nút trên.
+                    <p className="text-[11px] text-center text-[#78716C] leading-relaxed">
+                      Mỗi đảng viên chỉ thi 01 lần cho mỗi đợt; chỉ được sửa bài khi quản trị viên
+                      / Chi ủy trả lại yêu cầu bổ sung.
                     </p>
                   </form>
                 )}
@@ -773,14 +867,26 @@ export function HomeView({
               A4 hoặc tải file Word.
             </p>
             {mySubmission && (
-              <div className="pt-1 flex items-center gap-2 text-xs text-[#166534]">
+              <div className="pt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#166534]">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>
                   Bài gần nhất trên thiết bị: <strong>{mySubmission.fullName}</strong> —{' '}
-                  {mySubmission.isGraded
-                    ? `${mySubmission.totalScore}/${selectedContest.maxScore} điểm`
-                    : 'Chờ Cấp ủy chấm'}
+                  {mySubmission.status === 'returned'
+                    ? 'Chi ủy trả lại yêu cầu bổ sung'
+                    : mySubmission.isGraded
+                      ? `Chi ủy đã chấm: ${mySubmission.totalScore}/${selectedContest.maxScore} điểm`
+                      : 'Chờ Chi ủy chấm'}
                 </span>
+                {mySubmission.isGraded && mySubmission.status !== 'returned' && (
+                  <button
+                    type="button"
+                    onClick={onGoMine}
+                    className="inline-flex items-center gap-1 font-semibold text-[#8F1519] underline cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>In phiếu đánh giá</span>
+                  </button>
+                )}
               </div>
             )}
           </div>

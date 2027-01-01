@@ -304,6 +304,9 @@ service cloud.firestore {
         'isExamOpen',
         'examLockMessage',
         'examDurationMinutes',
+        'examDeadlineIso',
+        'examDeadlineWarningHours',
+        'examDeadlineMessage',
         'activeContestId',
         'updatedAt'
       ]) &&
@@ -335,6 +338,9 @@ service cloud.firestore {
       data.get('isExamOpen', true) is bool &&
       strOk(data.get('examLockMessage', ''), 500) &&
       numOk(data.get('examDurationMinutes', 60), 5, 240) &&
+      strOk(data.get('examDeadlineIso', ''), 40) &&
+      numOk(data.get('examDeadlineWarningHours', 24), 1, 720) &&
+      strOk(data.get('examDeadlineMessage', ''), 500) &&
       strOk(data.get('activeContestId', ''), 128) &&
       data.updatedAt is timestamp;
     }

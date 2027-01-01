@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -69,6 +70,15 @@ export function describeSubmissionSaveError(error: unknown): string {
   if (raw === 'VALIDATION_EMPTY_NAME' || lower.includes('validation_empty_name')) {
     return 'Họ và tên thí sinh không được để trống. Vui lòng quay lại Trang chủ kiểm tra thông tin.';
   }
+  if (
+    raw === 'DUPLICATE_SUBMISSION_NOT_RETURNED' ||
+    lower.includes('duplicate_submission_not_returned')
+  ) {
+    return 'Họ và tên này đã có bài thi được ghi nhận trong đợt thi hiện tại. Đảng viên không được thi lại lần mới và chỉ được sửa bài khi quản trị viên / Chi ủy trả lại yêu cầu bổ sung.';
+  }
+  if (raw === 'DUPLICATE_CHECK_FAILED' || lower.includes('duplicate_check_failed')) {
+    return 'Không thể kiểm tra danh sách bài đã nộp do lỗi kết nối mạng. Vui lòng thử lại.';
+  }
   if (lower.includes('quota') || lower.includes('resource-exhausted')) {
     return 'Hệ thống đã tạm chạm hạn mức lưu trữ trong ngày. Vui lòng thử lại sau hoặc báo Cấp ủy hỗ trợ.';
   }
@@ -85,6 +95,43 @@ export function describeSubmissionSaveError(error: unknown): string {
     return 'Nội dung bài làm có trường vượt quá giới hạn ký tự cho phép. Vui lòng rút gọn và thử nộp lại.';
   }
   return 'Không thể lưu bài làm lên hệ thống. Vui lòng kiểm tra kết nối mạng và thử lại.';
+}
+
+export function normalizeVietnameseName(name: string): string {
+  return (name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function getSubmissionRecencyMs(sub: EvaluationSubmission): number {
+  const upd = sub.updatedAt?.toMillis?.();
+  if (typeof upd === 'number' && Number.isFinite(upd)) return upd;
+  const crt = sub.createdAt?.toMillis?.();
+  if (typeof crt === 'number' && Number.isFinite(crt)) return crt;
+  return Number(sub.submittedAtMs) || 0;
+}
+
+export async function findExistingSubmissionByName(
+  fullName: string,
+  contestId: string
+): Promise<EvaluationSubmission | null> {
+  const targetName = normalizeVietnameseName(fullName);
+  if (!targetName) return null;
+  const targetContest = (contestId || DEFAULT_CONTEST_ID).trim() || DEFAULT_CONTEST_ID;
+  const all = await fetchAllSubmissionsAdmin();
+  const matches = all.filter(
+    (s) =>
+      normalizeVietnameseName(s.fullName) === targetName &&
+      ((s.contestId || DEFAULT_CONTEST_ID).trim() || DEFAULT_CONTEST_ID) === targetContest
+  );
+  if (matches.length === 0) return null;
+  matches.sort((a, b) => {
+    const diff = getSubmissionRecencyMs(b) - getSubmissionRecencyMs(a);
+    if (diff !== 0) return diff;
+    // On exact tie, prefer non-returned so duplicate blocking fails safely
+    if (a.status !== 'returned' && b.status === 'returned') return -1;
+    if (a.status === 'returned' && b.status !== 'returned') return 1;
+    return 0;
+  });
+  return matches[0];
 }
 
 export interface SavedPublicSubmission {
@@ -110,6 +157,29 @@ export async function fetchSubmissionById(id: string): Promise<EvaluationSubmiss
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+export function subscribeSubmissionById(
+  id: string,
+  onUpdate: (sub: EvaluationSubmission | null) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  if (!id) return () => {};
+  const path = `submissions/${id}`;
+  return onSnapshot(
+    doc(db, 'submissions', id),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate({ id: snap.id, ...(snap.data() as Omit<EvaluationSubmission, 'id'>) });
+    },
+    (error) => {
+      console.error('Firestore live subscription error:', path, error);
+      onError?.(error);
+    }
+  );
 }
 
 export async function fetchAllSubmissionsAdmin(): Promise<EvaluationSubmission[]> {
@@ -596,6 +666,15 @@ export async function saveReportSettings(settings: ReportSettings): Promise<void
         5,
         240
       ),
+      examDeadlineIso: clampStr(settings.examDeadlineIso, 40),
+      examDeadlineWarningHours: clampNum(
+        typeof settings.examDeadlineWarningHours === 'number'
+          ? settings.examDeadlineWarningHours
+          : 24,
+        1,
+        720
+      ),
+      examDeadlineMessage: (settings.examDeadlineMessage ?? '').trim().slice(0, 500),
       activeContestId: clampStr(settings.activeContestId || DEFAULT_CONTEST_ID, 128),
       updatedAt: serverTimestamp(),
     });

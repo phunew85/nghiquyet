@@ -224,9 +224,16 @@ export function AdminDashboardView({
         240,
         Math.max(5, Math.round(Number(settingsDraft.examDurationMinutes) || 60))
       );
+      const normalizedWarnHours = Math.min(
+        720,
+        Math.max(1, Math.round(Number(settingsDraft.examDeadlineWarningHours) || 24))
+      );
       await onSaveSettings({
         ...settingsDraft,
         examDurationMinutes: normalizedDuration,
+        examDeadlineIso: (settingsDraft.examDeadlineIso || '').trim(),
+        examDeadlineWarningHours: normalizedWarnHours,
+        examDeadlineMessage: (settingsDraft.examDeadlineMessage || '').trim(),
         isExamOpen: settingsDraft.isExamOpen !== false,
         adminPasswordHash: settings.adminPasswordHash || '',
       });
@@ -902,6 +909,76 @@ export function AdminDashboardView({
                   placeholder="Ví dụ: Đợt làm bài đánh giá nhận thức đã kết thúc theo thông báo của Cấp ủy..."
                   className="w-full px-3 py-2 text-sm bg-white border border-[#D6D0C6] rounded-md"
                 />
+              </div>
+
+              <div className="sm:col-span-2 border-t border-[#E5E0D8] pt-4 mt-1 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                    Hạn cuối nộp bài thi (tùy chọn)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="datetime-local"
+                      value={settingsDraft.examDeadlineIso || ''}
+                      onChange={(e) =>
+                        setSettingsDraft((p) => ({ ...p, examDeadlineIso: e.target.value }))
+                      }
+                      className="flex-1 min-w-0 px-3 py-2 text-sm bg-white border border-[#D6D0C6] rounded-md"
+                    />
+                    {settingsDraft.examDeadlineIso && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSettingsDraft((p) => ({ ...p, examDeadlineIso: '' }))
+                        }
+                        className="px-2.5 py-2 text-xs font-medium text-[#991B1B] bg-white border border-[#FECACA] hover:bg-[#FEF2F2] rounded-md cursor-pointer shrink-0"
+                      >
+                        Xóa
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#78716C] mt-1">
+                    Khi thiết lập, trang chủ và trang thi sẽ tự động hiển thị cảnh báo hạn cuối cho người thi.
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                    Cảnh báo khẩn trước hạn cuối (giờ)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={720}
+                    value={settingsDraft.examDeadlineWarningHours ?? 24}
+                    onChange={(e) =>
+                      setSettingsDraft((p) => ({
+                        ...p,
+                        examDeadlineWarningHours: Number(e.target.value) || 24,
+                      }))
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D6D0C6] rounded-md"
+                  />
+                  <div className="text-[11px] text-[#78716C] mt-1">
+                    Từ 1 đến 720 giờ (mặc định 24 giờ trước hạn cuối sẽ đổi sang cảnh báo khẩn).
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                    Nội dung cảnh báo hạn cuối hiển thị trên trang thi
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={settingsDraft.examDeadlineMessage || ''}
+                    onChange={(e) =>
+                      setSettingsDraft((p) => ({ ...p, examDeadlineMessage: e.target.value }))
+                    }
+                    placeholder="Ví dụ: Đề nghị các đồng chí khẩn trương hoàn thành và nộp bài trước hạn cuối theo kế hoạch của Chi ủy."
+                    className="w-full px-3 py-2 text-sm bg-white border border-[#D6D0C6] rounded-md"
+                  />
+                </div>
               </div>
             </div>
           </div>

@@ -21,7 +21,9 @@ import {
   fetchAllSubmissionsAdmin,
   fetchReportSettings,
   fetchSubmissionById,
+  findExistingSubmissionByName,
   GradeUpdateInput,
+  normalizeVietnameseName,
   OnlineSubmissionInput,
   removeSubmission,
   returnSubmission,
@@ -30,6 +32,7 @@ import {
   savePublicSubmission,
   saveReportSettings,
   saveSubmissionGrade,
+  subscribeSubmissionById,
 } from './lib/firestoreService';
 import {
   Contest,
@@ -189,6 +192,23 @@ function MainApp() {
     void refreshMySubmission(mySubId);
   }, [mySubId, refreshMySubmission]);
 
+  // Live single-document sync while viewing results so Chi ủy grades appear immediately
+  useEffect(() => {
+    if (activeView !== 'mine' || !mySubId) return;
+    const unsubscribe = subscribeSubmissionById(mySubId, (updated) => {
+      setMySubmission(updated);
+      if (!updated) {
+        try {
+          localStorage.removeItem(MY_SUB_ID_KEY);
+        } catch {
+          // ignore
+        }
+        setMySubId('');
+      }
+    });
+    return () => unsubscribe();
+  }, [activeView, mySubId]);
+
   // Load all submissions when admin is unlocked
   const refreshAdminData = useCallback(async () => {
     if (!isAdminUnlocked) return;
@@ -268,10 +288,53 @@ function MainApp() {
     }
   };
 
-  // Start exam STRICTLY after homepage registration is validated & submitted
-  const handleStartExamFromHome = (info: ExamRegistrationInfo, contest: Contest) => {
+  // Start exam STRICTLY after homepage registration is validated & checked for duplicate full name
+  const handleStartExamFromHome = async (
+    info: ExamRegistrationInfo,
+    contest: Contest
+  ): Promise<{
+    allowed: boolean;
+    blockedSubmission?: EvaluationSubmission;
+    message?: string;
+  }> => {
+    let existing: EvaluationSubmission | null = null;
+    try {
+      existing = await findExistingSubmissionByName(info.fullName, contest.id);
+    } catch (err) {
+      console.error('Duplicate name check failed:', err);
+      return {
+        allowed: false,
+        message:
+          'Không thể kiểm tra danh sách bài thi đã nộp do lỗi kết nối mạng. Vui lòng thử lại sau ít giây.',
+      };
+    }
+
+    if (existing && existing.status !== 'returned') {
+      return {
+        allowed: false,
+        blockedSubmission: existing,
+        message: `Đảng viên "${existing.fullName}" đã nộp bài thi trong đợt thi này. Theo quy định, không được thi lại lần mới; chỉ được sửa lại bài khi quản trị viên / Chi ủy trả lại yêu cầu bổ sung.`,
+      };
+    }
+
+    const effectiveInfo: ExamRegistrationInfo = existing
+      ? { ...info, fullName: existing.fullName }
+      : info;
+
+    if (existing && existing.status === 'returned') {
+      skipNextMyRefreshIdRef.current = existing.id;
+      setMySubmission(existing);
+      setMySubId(existing.id);
+      try {
+        localStorage.setItem(MY_SUB_ID_KEY, existing.id);
+      } catch {
+        // ignore
+      }
+    }
+
     const durationRaw = Number(contest.durationMinutes || settings.examDurationMinutes);
-    const durationMs = (Number.isFinite(durationRaw) && durationRaw >= 5 ? durationRaw : 60) * 60 * 1000;
+    const durationMs =
+      (Number.isFinite(durationRaw) && durationRaw >= 5 ? durationRaw : 60) * 60 * 1000;
     const elapsedMs = examSession ? Date.now() - examSession.startedAtMs : Number.POSITIVE_INFINITY;
     const hasRemainingTime = elapsedMs >= 0 && elapsedMs < durationMs;
 
@@ -279,12 +342,12 @@ function MainApp() {
       Boolean(examSession) &&
       hasRemainingTime &&
       examSession!.contestId === contest.id &&
-      examSession!.registration.fullName.trim().toLowerCase() ===
-        info.fullName.trim().toLowerCase();
+      normalizeVietnameseName(examSession!.registration.fullName) ===
+        normalizeVietnameseName(effectiveInfo.fullName);
 
     const nextSession: ExamSessionState = {
       contestId: contest.id,
-      registration: info,
+      registration: effectiveInfo,
       startedAtMs: reuseExistingTimer ? examSession!.startedAtMs : Date.now(),
     };
     setExamSession(nextSession);
@@ -296,6 +359,7 @@ function MainApp() {
     }
     setActiveView('exam');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    return { allowed: true };
   };
 
   const handleRestartExamTimer = () => {
@@ -318,18 +382,45 @@ function MainApp() {
   const handlePublicSubmit = async (
     input: OnlineSubmissionInput
   ): Promise<SavedPublicSubmission> => {
-    const sameContest =
-      (mySubmission?.contestId || DEFAULT_CONTEST_ID) === (input.contestId || DEFAULT_CONTEST_ID);
+    const contestId = input.contestId || DEFAULT_CONTEST_ID;
+    let remoteExisting: EvaluationSubmission | null = null;
+    try {
+      remoteExisting = await findExistingSubmissionByName(input.fullName, contestId);
+    } catch (err) {
+      console.error('Pre-submit duplicate check failed:', err);
+      throw new Error('DUPLICATE_CHECK_FAILED');
+    }
+
+    if (remoteExisting && remoteExisting.status !== 'returned') {
+      skipNextMyRefreshIdRef.current = remoteExisting.id;
+      setMySubmission(remoteExisting);
+      setMySubId(remoteExisting.id);
+      try {
+        localStorage.setItem(MY_SUB_ID_KEY, remoteExisting.id);
+      } catch {
+        // ignore
+      }
+      throw new Error('DUPLICATE_SUBMISSION_NOT_RETURNED');
+    }
+
+    const sameContest = (mySubmission?.contestId || DEFAULT_CONTEST_ID) === contestId;
     const samePerson =
-      (mySubmission?.fullName || '').trim().toLowerCase() ===
-      (input.fullName || '').trim().toLowerCase();
-    const isEditingReturned = mySubmission?.status === 'returned' && sameContest && samePerson;
+      normalizeVietnameseName(mySubmission?.fullName || '') ===
+      normalizeVietnameseName(input.fullName || '');
+
+    const targetReturnedId =
+      remoteExisting?.status === 'returned'
+        ? remoteExisting.id
+        : mySubmission?.status === 'returned' && sameContest && samePerson
+          ? mySubId
+          : '';
+    const isEditingReturned = Boolean(targetReturnedId);
 
     const saved = await savePublicSubmission(
-      isEditingReturned ? mySubId : '',
+      targetReturnedId,
       input,
-      Boolean(isEditingReturned),
-      Boolean(isEditingReturned)
+      isEditingReturned,
+      isEditingReturned
     );
 
     // Immediately show saved snapshot & prevent redundant getDoc effect from racing.
@@ -366,9 +457,22 @@ function MainApp() {
     setActiveView('home');
   };
 
+  const handleOpenExistingSubmission = (sub: EvaluationSubmission) => {
+    skipNextMyRefreshIdRef.current = sub.id;
+    setMySubmission(sub);
+    setMySubId(sub.id);
+    try {
+      localStorage.setItem(MY_SUB_ID_KEY, sub.id);
+    } catch {
+      // ignore
+    }
+    setLookupKeyword('');
+    setActiveView('mine');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleEditExistingFromMine = () => {
-    if (!mySubmission) {
-      setActiveView('home');
+    if (!mySubmission || mySubmission.status !== 'returned') {
       return;
     }
     const contestId = mySubmission.contestId || DEFAULT_CONTEST_ID;
@@ -593,6 +697,7 @@ function MainApp() {
             )}
             onStartExam={handleStartExamFromHome}
             onResumeExam={() => setActiveView('exam')}
+            onOpenExistingSubmission={handleOpenExistingSubmission}
             onLookupResult={(kw) => {
               setLookupKeyword(kw);
               setActiveView('mine');
@@ -614,8 +719,8 @@ function MainApp() {
             mySubmission &&
             examSession &&
             (mySubmission.contestId || DEFAULT_CONTEST_ID) === activeExamContest.id &&
-            mySubmission.fullName.trim().toLowerCase() ===
-              examSession.registration.fullName.trim().toLowerCase()
+            normalizeVietnameseName(mySubmission.fullName) ===
+              normalizeVietnameseName(examSession.registration.fullName)
               ? mySubmission
               : null;
 
@@ -648,6 +753,7 @@ function MainApp() {
             loading={myLoading}
             initialSearchKeyword={lookupKeyword}
             onSelectSubmission={(sub) => {
+              skipNextMyRefreshIdRef.current = sub.id;
               setMySubmission(sub);
               setMySubId(sub.id);
               try {
@@ -655,6 +761,9 @@ function MainApp() {
               } catch {
                 // ignore
               }
+            }}
+            onRefresh={() => {
+              if (mySubId) void refreshMySubmission(mySubId);
             }}
             onEdit={handleEditExistingFromMine}
             onGoHome={() => {

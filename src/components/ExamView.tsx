@@ -26,6 +26,7 @@ import {
   flattenContestQuestions,
   QUESTION_TYPE_LABELS,
 } from '../lib/contests';
+import { getDeadlineStatus } from '../lib/deadline';
 import {
   describeSubmissionSaveError,
   OnlineSubmissionInput,
@@ -137,7 +138,7 @@ export function ExamView({
   const [submittedSnapshot, setSubmittedSnapshot] = useState<EvaluationSubmission | null>(null);
   const [submittedForStartMs, setSubmittedForStartMs] = useState<number | null>(null);
 
-  const isLocked = existingSubmission?.status === 'confirmed';
+  const isLocked = Boolean(existingSubmission && existingSubmission.status !== 'returned');
   const isReturned = existingSubmission?.status === 'returned';
   const returnedAtText = formatTimestampVi(existingSubmission?.returnedAt);
 
@@ -189,15 +190,22 @@ export function ExamView({
   };
 
   const [tickNow, setTickNow] = useState<number>(() => Date.now());
+  const hasDeadline = Boolean((settings.examDeadlineIso || '').trim());
 
   useEffect(() => {
-    if (!timerActive || !startedAtMs) return;
+    if (!timerActive && !hasDeadline) return;
     setTickNow(Date.now());
+    const intervalMs = timerActive && startedAtMs ? 1000 : 30000;
     const id = window.setInterval(() => {
       setTickNow(Date.now());
-    }, 1000);
+    }, intervalMs);
     return () => window.clearInterval(id);
-  }, [timerActive, startedAtMs, durationSec]);
+  }, [timerActive, startedAtMs, durationSec, hasDeadline]);
+
+  const deadlineStatus = useMemo(
+    () => getDeadlineStatus(settings, tickNow),
+    [settings, tickNow]
+  );
 
   const secondsLeft = startedAtMs
     ? Math.max(0, durationSec - Math.max(0, Math.floor((tickNow - startedAtMs) / 1000)))
@@ -622,6 +630,46 @@ export function ExamView({
           </div>
         </div>
       </section>
+
+      {deadlineStatus && (
+        <div
+          className={`flex items-start gap-3 px-4 py-3.5 rounded-lg border text-xs sm:text-sm leading-relaxed ${
+            deadlineStatus.level === 'overdue'
+              ? 'bg-[#FEF2F2] border-[#DC2626] text-[#991B1B]'
+              : deadlineStatus.level === 'urgent'
+                ? 'bg-[#FFF7ED] border-[#EA580C] text-[#9A3412]'
+                : 'bg-[#FFFBEB] border-[#F59E0B] text-[#78350F]'
+          }`}
+        >
+          <AlertTriangle
+            className={`w-5 h-5 shrink-0 mt-0.5 ${
+              deadlineStatus.level === 'overdue'
+                ? 'text-[#DC2626]'
+                : deadlineStatus.level === 'urgent'
+                  ? 'text-[#EA580C]'
+                  : 'text-[#D97706]'
+            }`}
+          />
+          <div className="space-y-0.5 min-w-0">
+            <div className="font-bold">
+              {deadlineStatus.level === 'overdue'
+                ? `Đã quá hạn cuối nộp bài (${deadlineStatus.formatted})`
+                : deadlineStatus.level === 'urgent'
+                  ? `Cảnh báo sắp đến hạn cuối: còn ${deadlineStatus.remainingLabel} (Hạn: ${deadlineStatus.formatted})`
+                  : `Hạn cuối nộp bài: ${deadlineStatus.formatted} (còn ${deadlineStatus.remainingLabel})`}
+            </div>
+            {deadlineStatus.message ? (
+              <p className="text-xs opacity-95">{deadlineStatus.message}</p>
+            ) : (
+              <p className="text-xs opacity-90">
+                {deadlineStatus.level === 'overdue'
+                  ? 'Đề nghị đồng chí liên hệ Chi ủy / quản trị viên nếu cần hướng dẫn nộp bổ sung.'
+                  : 'Đề nghị đồng chí hoàn thành đầy đủ và nhấn Nộp bài trước hạn cuối.'}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {isTimeUp && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-[#991B1B] bg-[#FEF2F2] border border-[#FCA5A5] px-4 py-3.5 rounded-lg">

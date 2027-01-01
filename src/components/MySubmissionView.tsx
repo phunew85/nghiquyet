@@ -2,10 +2,12 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  Clock,
   Edit3,
   FileDown,
   FileText,
   Printer,
+  RefreshCw,
   RotateCcw,
   Search,
   XCircle,
@@ -27,6 +29,7 @@ interface MySubmissionViewProps {
   loading: boolean;
   initialSearchKeyword?: string;
   onSelectSubmission: (sub: EvaluationSubmission) => void;
+  onRefresh: () => void;
   onEdit: () => void;
   onGoHome: () => void;
   onStartNew: () => void;
@@ -39,6 +42,7 @@ export function MySubmissionView({
   loading,
   initialSearchKeyword = '',
   onSelectSubmission,
+  onRefresh,
   onEdit,
   onGoHome,
   onStartNew,
@@ -135,10 +139,17 @@ export function MySubmissionView({
           {wordError && (
             <p className="text-xs text-[#B91C1C] mt-2">{wordError}</p>
           )}
-          <p className="text-xs text-[#78716C] mt-2">
-            Khi in chọn khổ <strong>A4</strong>, tỷ lệ <strong>100%</strong>, lề{' '}
-            <strong>Không (None)</strong> và tắt <strong>Headers and footers</strong>.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#57534E] mt-2">
+            <span>
+              {submission.isGraded
+                ? 'Đang xem phiếu đánh giá đã có điểm, nhận xét và xác nhận của Chi ủy.'
+                : 'Bản lưu phiếu (Chi ủy chưa chấm điểm — phần chấm điểm để trống).'}
+            </span>
+            <span>
+              Khi in chọn khổ <strong>A4</strong>, tỷ lệ <strong>100%</strong>, lề{' '}
+              <strong>Không (None)</strong> và tắt <strong>Headers and footers</strong>.
+            </span>
+          </div>
         </div>
 
         <div className="print-only-container doc-sheet-wrapper max-w-[960px] mx-auto px-2 sm:px-4">
@@ -210,23 +221,56 @@ export function MySubmissionView({
                   Tìm thấy {searchResults.length} phiếu:
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {searchResults.map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => onSelectSubmission(r)}
-                      className={`text-left px-3.5 py-2.5 rounded-lg border text-xs transition-colors cursor-pointer ${
-                        submission?.id === r.id
-                          ? 'bg-[#FEF2F2] border-[#8F1519]'
-                          : 'bg-[#FAF8F5] border-[#E5E0D8] hover:border-[#C7BFAF]'
-                      }`}
-                    >
-                      <div className="font-bold text-[#1C1917]">{r.fullName}</div>
-                      <div className="text-[#57534E] mt-0.5 tabular-nums">
-                        {r.partyCell} · {r.isGraded ? `${r.totalScore} điểm` : 'Chờ chấm'}
+                  {searchResults.map((r) => {
+                    const rReturned = r.status === 'returned';
+                    const rGraded = r.isGraded && !rReturned;
+                    return (
+                      <div
+                        key={r.id}
+                        className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border text-xs transition-colors ${
+                          submission?.id === r.id
+                            ? 'bg-[#FEF2F2] border-[#8F1519]'
+                            : 'bg-[#FAF8F5] border-[#E5E0D8] hover:border-[#C7BFAF]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectSubmission(r)}
+                          className="text-left min-w-0 flex-1 cursor-pointer"
+                        >
+                          <div className="font-bold text-[#1C1917] truncate">{r.fullName}</div>
+                          <div className="text-[#57534E] mt-0.5 tabular-nums flex flex-wrap items-center gap-x-1.5">
+                            <span>{r.partyCell}</span>
+                            <span>·</span>
+                            {rReturned ? (
+                              <span className="font-semibold text-[#B45309]">Trả lại bổ sung</span>
+                            ) : rGraded ? (
+                              <span className="font-semibold text-[#166534]">
+                                {r.totalScore} điểm ({getClassificationLabel(r.classification)})
+                                {r.isConfirmed ? ' · Đã xác nhận' : ''}
+                              </span>
+                            ) : (
+                              <span>Chờ Chi ủy chấm</span>
+                            )}
+                          </div>
+                        </button>
+                        {rGraded && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectSubmission(r);
+                              setPreviewPrint(true);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#166534] hover:bg-[#14532D] rounded-md cursor-pointer whitespace-nowrap"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>In phiếu</span>
+                          </button>
+                        )}
                       </div>
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -282,20 +326,25 @@ export function MySubmissionView({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {submission.status !== 'confirmed' && (
+                {isReturned && (
                   <button
                     type="button"
                     onClick={onEdit}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg cursor-pointer ${
-                      isReturned
-                        ? 'text-white bg-[#B45309] hover:bg-[#92400E]'
-                        : 'text-[#1C1917] bg-white border border-[#D6D0C6] hover:bg-[#F5F2ED]'
-                    }`}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg cursor-pointer text-white bg-[#B45309] hover:bg-[#92400E]"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
-                    <span>{isReturned ? 'Bổ sung & nộp lại' : 'Sửa bài'}</span>
+                    <span>Bổ sung & nộp lại</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#57534E] bg-white border border-[#D6D0C6] hover:bg-[#F5F2ED] rounded-lg cursor-pointer"
+                  title="Tải lại kết quả chấm mới nhất từ Chi ủy"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Làm mới</span>
+                </button>
                 <button
                   type="button"
                   onClick={onStartNew}
@@ -317,11 +366,22 @@ export function MySubmissionView({
                 )}
                 <button
                   type="button"
-                  onClick={() => setPreviewPrint(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-lg cursor-pointer"
+                  onClick={() => {
+                    setPreviewPrint(true);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg cursor-pointer ${
+                    submission.isGraded && !isReturned
+                      ? 'text-white bg-[#8F1519] hover:bg-[#6E0B0F]'
+                      : 'text-[#1C1917] bg-white border border-[#D6D0C6] hover:bg-[#F5F2ED]'
+                  }`}
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>In phiếu dự thi (A4)</span>
+                  <span>
+                    {submission.isGraded && !isReturned
+                      ? 'In phiếu đánh giá (A4)'
+                      : 'Xem & In bản lưu'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -329,6 +389,73 @@ export function MySubmissionView({
             {wordError && (
               <div className="bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-xs px-4 py-2.5 rounded-lg">
                 {wordError}
+              </div>
+            )}
+
+            {submission.isGraded && !isReturned && (
+              <div className="bg-[#F0FDF4] border border-[#86EFAC] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-[#166534] shrink-0 mt-0.5" />
+                  <div className="space-y-0.5 text-sm text-[#14532D]">
+                    <div className="font-bold">
+                      {submission.isConfirmed
+                        ? 'Chi ủy đã chấm điểm và xác nhận phiếu đánh giá'
+                        : 'Chi ủy đã chấm điểm phiếu đánh giá'}
+                    </div>
+                    <p className="text-xs text-[#166534]">
+                      Tổng điểm:{' '}
+                      <strong className="font-mono tabular-nums">
+                        {submission.totalScore}/{maxPts} điểm
+                      </strong>{' '}
+                      · Xếp loại: <strong>{getClassificationLabel(submission.classification)}</strong>.
+                      Đồng chí có thể in phiếu đánh giá A4 có đầy đủ nhận xét và điểm chấm của Chi ủy.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {!isCustomContest && (
+                    <button
+                      type="button"
+                      disabled={exportingWord}
+                      onClick={handleExportWord}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1E40AF] bg-white border border-[#BFDBFE] hover:bg-[#EFF6FF] rounded-lg cursor-pointer disabled:opacity-60"
+                    >
+                      <FileDown className="w-3.5 h-3.5" />
+                      <span>{exportingWord ? 'Đang tạo...' : 'Tải Word'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewPrint(true);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] rounded-lg cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>In phiếu đánh giá (A4)</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!submission.isGraded && !isReturned && (
+              <div className="bg-[#FAF8F5] border border-[#E5E0D8] rounded-xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 text-xs text-[#57534E]">
+                  <Clock className="w-4 h-4 text-[#78716C] shrink-0 mt-0.5" />
+                  <span>
+                    Phiếu đã nộp và đang chờ <strong>Chi ủy chấm điểm</strong>. Đảng viên chỉ được
+                    sửa lại bài thi khi quản trị viên / Chi ủy trả lại yêu cầu bổ sung.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1C1917] bg-white border border-[#D6D0C6] hover:bg-[#F5F2ED] rounded-md cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Kiểm tra kết quả</span>
+                </button>
               </div>
             )}
 

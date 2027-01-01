@@ -163,6 +163,9 @@
         "isExamOpen": { "type": "boolean" },
         "examLockMessage": { "type": "string", "maxLength": 500 },
         "examDurationMinutes": { "type": "number" },
+        "examDeadlineIso": { "type": "string", "maxLength": 40 },
+        "examDeadlineWarningHours": { "type": "number" },
+        "examDeadlineMessage": { "type": "string", "maxLength": 500 },
         "activeContestId": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
