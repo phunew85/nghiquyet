@@ -19,32 +19,36 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isOptString(data, key, maxLen) {
-      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    function strOk(val, maxLen) {
+      return val is string && val.size() <= maxLen;
     }
 
-    function isOptBool(data, key) {
-      return !(key in data) || (data[key] is bool);
+    function numOk(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function mapOk(val, maxSize) {
+      return val is map && val.size() <= maxSize;
+    }
+
+    function optTsOk(val) {
+      return val == null || val is timestamp;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return strOk(data.get(key, ''), maxLen);
     }
 
     function isOptNumberInRange(data, key, minVal, maxVal) {
-      return !(key in data) || (
-        (data[key] is int || data[key] is float) &&
-        data[key] >= minVal &&
-        data[key] <= maxVal
-      );
-    }
-
-    function isOptTimestamp(data, key) {
-      return !(key in data) || data[key] == null || data[key] is timestamp;
+      return numOk(data.get(key, minVal), minVal, maxVal);
     }
 
     function isNumberInRange(val, minVal, maxVal) {
-      return (val is int || val is float) && val >= minVal && val <= maxVal;
+      return numOk(val, minVal, maxVal);
     }
 
-    function isValidSubmission(data) {
-      return data.keys().hasAll([
+    function isValidSubmissionKeys(keys) {
+      return keys.hasAll([
         'ownerId',
         'source',
         'fullName',
@@ -72,7 +76,7 @@ service cloud.firestore {
         'createdAt',
         'updatedAt'
       ]) &&
-      data.keys().hasOnly([
+      keys.hasOnly([
         'ownerId',
         'source',
         'fullName',
@@ -129,63 +133,84 @@ service cloud.firestore {
         'maxAutoScore',
         'createdAt',
         'updatedAt'
-      ]) &&
-      isValidId(data.ownerId) &&
+      ]);
+    }
+
+    function isValidSubmission(data) {
+      return isValidSubmissionKeys(data.keys()) &&
+      data.ownerId is string &&
       data.source in ['online', 'paper'] &&
       data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
-      data.positionUnit is string && data.positionUnit.size() <= 200 &&
-      data.partyCell is string && data.partyCell.size() <= 120 &&
-      isOptString(data, 'email', 160) &&
+      strOk(data.positionUnit, 200) &&
+      strOk(data.partyCell, 120) &&
+      strOk(data.get('email', ''), 160) &&
       data.studyProvincialConf is bool &&
-      isOptString(data, 'studyProvincialLocation', 200) &&
+      strOk(data.get('studyProvincialLocation', ''), 200) &&
       data.studyLocalConf is bool &&
-      isOptString(data, 'studyLocalTime', 100) &&
-      isOptString(data, 'studyLocalLocation', 200) &&
+      strOk(data.get('studyLocalTime', ''), 100) &&
+      strOk(data.get('studyLocalLocation', ''), 200) &&
       data.studyMakeupOrOther is bool &&
-      isOptString(data, 'studyMakeupTime', 100) &&
-      isOptString(data, 'studyMakeupLocation', 200) &&
-      isOptBool(data, 'isExempt') &&
-      data.answers is map && data.answers.size() <= 36 &&
-      isNumberInRange(data.correctCount, 0, 150) &&
-      isNumberInRange(data.answeredCount, 0, 150) &&
-      data.practiceReflection is string && data.practiceReflection.size() <= 8000 &&
+      strOk(data.get('studyMakeupTime', ''), 100) &&
+      strOk(data.get('studyMakeupLocation', ''), 200) &&
+      data.get('isExempt', false) is bool &&
+      mapOk(data.answers, 36) &&
+      numOk(data.correctCount, 0, 150) &&
+      numOk(data.answeredCount, 0, 150) &&
+      strOk(data.practiceReflection, 8000) &&
       data.propWithOrg is bool &&
       data.propSelf is bool &&
-      data.propMethod is string && data.propMethod.size() <= 1000 &&
-      data.propTimePlaceAudience is string && data.propTimePlaceAudience.size() <= 1000 &&
+      strOk(data.propMethod, 1000) &&
+      strOk(data.propTimePlaceAudience, 1000) &&
       data.status in ['submitted', 'confirmed', 'returned'] &&
       data.isGraded is bool &&
-      isOptBool(data, 'studyFullyCompleted') &&
-      isOptString(data, 'studyRemark', 400) &&
-      isNumberInRange(data.scoreStudy, 0, 50) &&
-      isOptNumberInRange(data, 'scoreQuiz', 0, 100) &&
-      isOptNumberInRange(data, 'scoreReflection', 0, 100) &&
-      isNumberInRange(data.scoreAwareness, 0, 100) &&
-      (!('reflectionQuality' in data) || data.reflectionQuality in ['', 'relevant', 'not_relevant']) &&
-      isOptString(data, 'reflectionRemark', 500) &&
-      isOptBool(data, 'hasPropaganda') &&
-      isOptString(data, 'propagandaEvidence', 500) &&
-      isNumberInRange(data.scorePropaganda, 0, 100) &&
-      isNumberInRange(data.totalScore, 0, 1000) &&
+      data.get('studyFullyCompleted', false) is bool &&
+      strOk(data.get('studyRemark', ''), 400) &&
+      numOk(data.scoreStudy, 0, 50) &&
+      numOk(data.get('scoreQuiz', 0), 0, 100) &&
+      numOk(data.get('scoreReflection', 0), 0, 100) &&
+      numOk(data.scoreAwareness, 0, 100) &&
+      data.get('reflectionQuality', '') in ['', 'relevant', 'not_relevant'] &&
+      strOk(data.get('reflectionRemark', ''), 500) &&
+      data.get('hasPropaganda', false) is bool &&
+      strOk(data.get('propagandaEvidence', ''), 500) &&
+      numOk(data.scorePropaganda, 0, 100) &&
+      numOk(data.totalScore, 0, 1000) &&
       data.classification in ['', 'tot', 'dat', 'chua_dat'] &&
       data.isConfirmed is bool &&
-      isOptString(data, 'confirmDay', 10) &&
-      isOptString(data, 'confirmMonth', 10) &&
-      isOptString(data, 'confirmYear', 10) &&
-      isOptString(data, 'returnReason', 1000) &&
-      isOptTimestamp(data, 'returnedAt') &&
-      isOptTimestamp(data, 'resubmittedAt') &&
-      isOptNumberInRange(data, 'returnCount', 0, 50) &&
-      isOptString(data, 'contestId', 128) &&
-      isOptString(data, 'contestTitle', 240) &&
-      (!('formTemplate' in data) || data.formTemplate in ['party_awareness_36', 'standard_exam', 'survey_assessment']) &&
-      isOptNumberInRange(data, 'startedAtMs', 0, 4102444800000) &&
-      isOptNumberInRange(data, 'submittedAtMs', 0, 4102444800000) &&
-      (!('customAnswers' in data) || (data.customAnswers is map && data.customAnswers.size() <= 150)) &&
-      isOptNumberInRange(data, 'autoScore', 0, 1000) &&
-      isOptNumberInRange(data, 'maxAutoScore', 0, 1000) &&
+      strOk(data.get('confirmDay', ''), 10) &&
+      strOk(data.get('confirmMonth', ''), 10) &&
+      strOk(data.get('confirmYear', ''), 10) &&
+      strOk(data.get('returnReason', ''), 1000) &&
+      optTsOk(data.get('returnedAt', null)) &&
+      optTsOk(data.get('resubmittedAt', null)) &&
+      numOk(data.get('returnCount', 0), 0, 50) &&
+      strOk(data.get('contestId', ''), 128) &&
+      strOk(data.get('contestTitle', ''), 240) &&
+      data.get('formTemplate', 'party_awareness_36') in ['party_awareness_36', 'standard_exam', 'survey_assessment'] &&
+      numOk(data.get('startedAtMs', 0), 0, 4102444800000) &&
+      numOk(data.get('submittedAtMs', 0), 0, 4102444800000) &&
+      mapOk(data.get('customAnswers', {}), 150) &&
+      numOk(data.get('autoScore', 0), 0, 1000) &&
+      numOk(data.get('maxAutoScore', 0), 0, 1000) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
+    }
+
+    function canCreateSubmission(submissionId, data, now) {
+      return isValidId(submissionId) &&
+        data.ownerId == submissionId &&
+        data.createdAt == now &&
+        data.updatedAt == now &&
+        isValidSubmission(data);
+    }
+
+    function canUpdateSubmission(submissionId, data, prev, now) {
+      return isValidId(submissionId) &&
+        data.createdAt == prev.createdAt &&
+        data.ownerId == prev.ownerId &&
+        data.source == prev.source &&
+        data.updatedAt == now &&
+        isValidSubmission(data);
     }
 
     function isValidContest(data) {
@@ -324,17 +349,8 @@ service cloud.firestore {
     match /submissions/{submissionId} {
       allow get: if isValidId(submissionId);
       allow list: if resource.data.source in ['online', 'paper'];
-      allow create: if isValidId(submissionId) &&
-        isValidSubmission(incoming()) &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        incoming().ownerId == submissionId;
-      allow update: if isValidId(submissionId) &&
-        isValidSubmission(incoming()) &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().ownerId == existing().ownerId &&
-        incoming().source == existing().source &&
-        incoming().updatedAt == request.time;
+      allow create: if canCreateSubmission(submissionId, request.resource.data, request.time);
+      allow update: if canUpdateSubmission(submissionId, request.resource.data, resource.data, request.time);
       allow delete: if isValidId(submissionId);
     }
 
