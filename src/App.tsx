@@ -78,6 +78,12 @@ function MainApp() {
       if (!raw) return null;
       const parsed = JSON.parse(raw) as ExamSessionState;
       if (parsed && parsed.registration?.fullName && typeof parsed.startedAtMs === 'number') {
+        const ageMs = Date.now() - parsed.startedAtMs;
+        // Discard stale sessions older than 24h or with invalid future timestamps
+        if (!Number.isFinite(parsed.startedAtMs) || ageMs > 24 * 60 * 60 * 1000 || ageMs < -5 * 60 * 1000) {
+          localStorage.removeItem(EXAM_SESSION_KEY);
+          return null;
+        }
         return parsed;
       }
       return null;
@@ -264,16 +270,22 @@ function MainApp() {
 
   // Start exam STRICTLY after homepage registration is validated & submitted
   const handleStartExamFromHome = (info: ExamRegistrationInfo, contest: Contest) => {
+    const durationRaw = Number(contest.durationMinutes || settings.examDurationMinutes);
+    const durationMs = (Number.isFinite(durationRaw) && durationRaw >= 5 ? durationRaw : 60) * 60 * 1000;
+    const elapsedMs = examSession ? Date.now() - examSession.startedAtMs : Number.POSITIVE_INFINITY;
+    const hasRemainingTime = elapsedMs >= 0 && elapsedMs < durationMs;
+
     const reuseExistingTimer =
-      examSession &&
-      examSession.contestId === contest.id &&
-      examSession.registration.fullName.trim().toLowerCase() ===
+      Boolean(examSession) &&
+      hasRemainingTime &&
+      examSession!.contestId === contest.id &&
+      examSession!.registration.fullName.trim().toLowerCase() ===
         info.fullName.trim().toLowerCase();
 
     const nextSession: ExamSessionState = {
       contestId: contest.id,
       registration: info,
-      startedAtMs: reuseExistingTimer ? examSession.startedAtMs : Date.now(),
+      startedAtMs: reuseExistingTimer ? examSession!.startedAtMs : Date.now(),
     };
     setExamSession(nextSession);
     setSelectedContestId(contest.id);
@@ -284,6 +296,23 @@ function MainApp() {
     }
     setActiveView('exam');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleRestartExamTimer = () => {
+    if (!examSession) {
+      setActiveView('home');
+      return;
+    }
+    const nextSession: ExamSessionState = {
+      ...examSession,
+      startedAtMs: Date.now(),
+    };
+    setExamSession(nextSession);
+    try {
+      localStorage.setItem(EXAM_SESSION_KEY, JSON.stringify(nextSession));
+    } catch {
+      // ignore
+    }
   };
 
   const handlePublicSubmit = async (
@@ -483,7 +512,16 @@ function MainApp() {
             onSelectContest={(id) => setSelectedContestId(id)}
             initialRegistration={initialRegInfo}
             mySubmission={mySubmission}
-            hasActiveTimer={Boolean(examSession?.startedAtMs)}
+            hasActiveTimer={Boolean(
+              examSession?.startedAtMs &&
+                (() => {
+                  const target = allContests.find((c) => c.id === examSession.contestId);
+                  const rawMin = Number(target?.durationMinutes || settings.examDurationMinutes);
+                  const ms = (Number.isFinite(rawMin) && rawMin >= 5 ? rawMin : 60) * 60 * 1000;
+                  const elapsed = Date.now() - examSession.startedAtMs;
+                  return elapsed >= 0 && elapsed < ms;
+                })()
+            )}
             onStartExam={handleStartExamFromHome}
             onResumeExam={() => setActiveView('exam')}
             onLookupResult={(kw) => {
@@ -520,6 +558,7 @@ function MainApp() {
               startedAtMs={examSession?.startedAtMs || null}
               existingSubmission={matchingExisting}
               onSubmit={handlePublicSubmit}
+              onRestartTimer={handleRestartExamTimer}
               onGoHome={() => {
                 setActiveView('home');
                 window.scrollTo({ top: 0, behavior: 'smooth' });

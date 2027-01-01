@@ -10,6 +10,7 @@ import {
   Home,
   Lock,
   Printer,
+  RotateCcw,
   Send,
   SkipForward,
 } from 'lucide-react';
@@ -48,6 +49,7 @@ interface ExamViewProps {
   startedAtMs: number | null;
   existingSubmission: EvaluationSubmission | null;
   onSubmit: (input: OnlineSubmissionInput) => Promise<SavedPublicSubmission>;
+  onRestartTimer: () => void;
   onGoHome: () => void;
   onGoMine: () => void;
 }
@@ -66,6 +68,7 @@ export function ExamView({
   startedAtMs,
   existingSubmission,
   onSubmit,
+  onRestartTimer,
   onGoHome,
   onGoMine,
 }: ExamViewProps) {
@@ -179,35 +182,44 @@ export function ExamView({
 
   // COUNTDOWN TIMER — ONLY ticks when startedAtMs is explicitly set from Homepage!
   const timerActive = Boolean(startedAtMs) && isContestOpen && !isLocked && !submittedDone;
-  const [secondsLeft, setSecondsLeft] = useState<number>(() => {
-    if (!startedAtMs) return durationSec;
-    return Math.max(0, durationSec - Math.floor((Date.now() - startedAtMs) / 1000));
-  });
+  const computeRemaining = (startMs: number | null, totalSec: number) => {
+    if (!startMs) return totalSec;
+    const elapsed = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+    return Math.max(0, totalSec - elapsed);
+  };
+
+  const [tickNow, setTickNow] = useState<number>(() => Date.now());
 
   useEffect(() => {
     if (!timerActive || !startedAtMs) return;
-    const sync = () => {
-      const elapsed = Math.floor((Date.now() - startedAtMs) / 1000);
-      setSecondsLeft(Math.max(0, durationSec - elapsed));
-    };
-    sync();
-    const id = window.setInterval(sync, 1000);
+    setTickNow(Date.now());
+    const id = window.setInterval(() => {
+      setTickNow(Date.now());
+    }, 1000);
     return () => window.clearInterval(id);
   }, [timerActive, startedAtMs, durationSec]);
 
-  const isTimeUp = timerActive && secondsLeft <= 0;
-  const isUrgent = timerActive && secondsLeft > 0 && secondsLeft <= 180;
-  const isWarning = timerActive && secondsLeft > 180 && secondsLeft <= 600;
+  const secondsLeft = startedAtMs
+    ? Math.max(0, durationSec - Math.max(0, Math.floor((tickNow - startedAtMs) / 1000)))
+    : durationSec;
+
+  // Ensure resetting startedAtMs never flashes 00:00 from an old tickNow timestamp
+  const freshRemaining = computeRemaining(startedAtMs, durationSec);
+  const effectiveSecondsLeft = freshRemaining > secondsLeft ? freshRemaining : secondsLeft;
+
+  const isTimeUp = timerActive && effectiveSecondsLeft <= 0;
+  const isUrgent = timerActive && effectiveSecondsLeft > 0 && effectiveSecondsLeft <= 180;
+  const isWarning = timerActive && effectiveSecondsLeft > 180 && effectiveSecondsLeft <= 600;
   const answersFrozen = isLocked || isTimeUp;
-  const timeProgressPct = Math.min(100, Math.max(0, (secondsLeft / durationSec) * 100));
+  const timeProgressPct = Math.min(100, Math.max(0, (effectiveSecondsLeft / durationSec) * 100));
 
   const timerStatusLabel = isTimeUp
-    ? 'Đã hết giờ'
+    ? 'Hết giờ'
     : isUrgent
       ? 'Khẩn cấp'
       : isWarning
-        ? 'Sắp hết giờ'
-        : 'Đang tính giờ';
+        ? 'Sắp hết'
+        : 'Đang thi';
 
   const timerTone = isTimeUp
     ? { box: 'bg-[#FEF2F2] border-[#FCA5A5]', text: 'text-[#991B1B]', bar: 'bg-[#DC2626]' }
@@ -576,16 +588,18 @@ export function ExamView({
           </h1>
         </div>
 
-        <div className="flex items-stretch gap-3 shrink-0">
-          <div className={`min-w-[146px] rounded-lg border px-3.5 py-2 ${timerTone.box}`}>
-            <div className="flex items-center justify-between text-[10px] font-medium text-[#57534E]">
+        <div className="grid grid-cols-[1.3fr_0.7fr] sm:flex items-stretch gap-3 shrink-0">
+          <div className={`min-w-0 sm:min-w-[172px] rounded-lg border px-3.5 py-2 ${timerTone.box}`}>
+            <div className="flex items-center justify-between gap-2 text-[10px] font-medium text-[#57534E] whitespace-nowrap">
               <span>Thời gian còn</span>
-              <span className="font-semibold">{timerStatusLabel}</span>
+              <span className={`font-semibold ${isTimeUp ? 'text-[#991B1B]' : ''}`}>
+                {timerStatusLabel}
+              </span>
             </div>
-            <div className={`text-xl font-bold font-mono tabular-nums leading-tight ${timerTone.text}`}>
-              {formatCountdown(secondsLeft)}
+            <div className={`text-xl font-bold font-mono tabular-nums leading-tight mt-0.5 ${timerTone.text}`}>
+              {formatCountdown(effectiveSecondsLeft)}
             </div>
-            <div className="mt-1 h-1 w-full bg-black/10 rounded-full overflow-hidden">
+            <div className="mt-1.5 h-1 w-full bg-black/10 rounded-full overflow-hidden">
               <div
                 className={`h-full transition-all duration-500 ${timerTone.bar}`}
                 style={{ width: `${timeProgressPct}%` }}
@@ -593,13 +607,13 @@ export function ExamView({
             </div>
           </div>
 
-          <div className="min-w-[116px] rounded-lg border border-[#E5E0D8] bg-[#FAF8F5] px-3.5 py-2">
-            <div className="text-[10px] font-medium text-[#57534E]">Tiến độ</div>
-            <div className="text-xl font-bold font-mono tabular-nums text-[#8F1519] leading-tight">
+          <div className="min-w-0 sm:min-w-[116px] rounded-lg border border-[#E5E0D8] bg-[#FAF8F5] px-3.5 py-2">
+            <div className="text-[10px] font-medium text-[#57534E] whitespace-nowrap">Tiến độ</div>
+            <div className="text-xl font-bold font-mono tabular-nums text-[#8F1519] leading-tight mt-0.5">
               {answeredCount}
               <span className="text-xs font-normal text-[#78716C]">/{totalQs}</span>
             </div>
-            <div className="mt-1 h-1 w-full bg-[#E5E0D8] rounded-full overflow-hidden">
+            <div className="mt-1.5 h-1 w-full bg-[#E5E0D8] rounded-full overflow-hidden">
               <div
                 className="h-full bg-[#8F1519] transition-all duration-200"
                 style={{ width: `${totalQs > 0 ? (answeredCount / totalQs) * 100 : 0}%` }}
@@ -610,22 +624,37 @@ export function ExamView({
       </section>
 
       {isTimeUp && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-[#991B1B] bg-[#FEF2F2] border border-[#FCA5A5] px-4 py-3 rounded-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-[#991B1B] bg-[#FEF2F2] border border-[#FCA5A5] px-4 py-3.5 rounded-lg">
           <div className="flex items-start gap-2.5">
             <Clock className="w-4 h-4 mt-0.5 shrink-0" />
-            <div>
+            <div className="leading-relaxed">
               <strong>Đã hết thời gian làm bài ({durationMinutes} phút).</strong> Các phương án đã
-              được khóa; đồng chí vui lòng nhấn <strong>Nộp bài ngay</strong> để lưu kết quả.
+              tạm khóa; đồng chí có thể <strong>Nộp bài ngay</strong> để lưu kết quả hoặc{' '}
+              <strong>Tính lại giờ</strong> để tiếp tục hoàn thiện.
             </div>
           </div>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={handleSubmit}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer whitespace-nowrap"
-          >
-            {submitting ? 'Đang nộp...' : 'Nộp bài ngay'}
-          </button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSubmit}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer whitespace-nowrap"
+            >
+              {submitting ? 'Đang nộp...' : 'Nộp bài ngay'}
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                setErrorMsg(null);
+                onRestartTimer();
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#8F1519] bg-white border border-[#FCA5A5] hover:bg-[#FEE2E2] rounded-md cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Tính lại giờ ({durationMinutes}p)</span>
+            </button>
+          </div>
         </div>
       )}
 
