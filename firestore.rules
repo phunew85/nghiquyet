@@ -11,14 +11,6 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
-    }
-
     function strOk(val, maxLen) {
       return val is string && val.size() <= maxLen;
     }
@@ -33,18 +25,6 @@ service cloud.firestore {
 
     function optTsOk(val) {
       return val == null || val is timestamp;
-    }
-
-    function isOptString(data, key, maxLen) {
-      return strOk(data.get(key, ''), maxLen);
-    }
-
-    function isOptNumberInRange(data, key, minVal, maxVal) {
-      return numOk(data.get(key, minVal), minVal, maxVal);
-    }
-
-    function isNumberInRange(val, minVal, maxVal) {
-      return numOk(val, minVal, maxVal);
     }
 
     function isValidSubmissionKeys(keys) {
@@ -248,26 +228,40 @@ service cloud.firestore {
         'createdAt',
         'updatedAt'
       ]) &&
-      isOptString(data, 'code', 64) &&
+      strOk(data.get('code', ''), 64) &&
       data.title is string && data.title.size() >= 1 && data.title.size() <= 240 &&
-      isOptString(data, 'subtitle', 360) &&
-      isOptString(data, 'launchSummary', 4000) &&
-      isOptString(data, 'rulesText', 4000) &&
-      isOptString(data, 'documentRefs', 2000) &&
-      isOptString(data, 'startDateLabel', 120) &&
-      isOptString(data, 'endDateLabel', 120) &&
+      strOk(data.get('subtitle', ''), 360) &&
+      strOk(data.get('launchSummary', ''), 4000) &&
+      strOk(data.get('rulesText', ''), 4000) &&
+      strOk(data.get('documentRefs', ''), 2000) &&
+      strOk(data.get('startDateLabel', ''), 120) &&
+      strOk(data.get('endDateLabel', ''), 120) &&
       data.formTemplate in ['party_awareness_36', 'standard_exam', 'survey_assessment'] &&
-      isNumberInRange(data.durationMinutes, 5, 360) &&
+      numOk(data.durationMinutes, 5, 360) &&
       data.isOpen is bool &&
       data.isArchived is bool &&
-      isOptString(data, 'lockMessage', 600) &&
-      isNumberInRange(data.maxScore, 1, 1000) &&
-      isOptNumberInRange(data, 'passScore', 0, 1000) &&
-      isOptNumberInRange(data, 'goodScore', 0, 1000) &&
-      isNumberInRange(data.totalQuestions, 0, 200) &&
-      data.sectionsJson is string && data.sectionsJson.size() <= 200000 &&
+      strOk(data.get('lockMessage', ''), 600) &&
+      numOk(data.maxScore, 1, 1000) &&
+      numOk(data.get('passScore', 0), 0, 1000) &&
+      numOk(data.get('goodScore', 0), 0, 1000) &&
+      numOk(data.totalQuestions, 0, 200) &&
+      strOk(data.sectionsJson, 200000) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
+    }
+
+    function canCreateContest(contestId, data, now) {
+      return isValidId(contestId) &&
+        data.createdAt == now &&
+        data.updatedAt == now &&
+        isValidContest(data);
+    }
+
+    function canUpdateContest(contestId, data, prev, now) {
+      return isValidId(contestId) &&
+        data.createdAt == prev.createdAt &&
+        data.updatedAt == now &&
+        isValidContest(data);
     }
 
     function isValidReportSettings(data) {
@@ -313,36 +307,43 @@ service cloud.firestore {
         'activeContestId',
         'updatedAt'
       ]) &&
-      isOptString(data, 'higherCommitteeName', 180) &&
-      data.parentCommitteeName is string && data.parentCommitteeName.size() <= 180 &&
-      data.branchName is string && data.branchName.size() <= 100 &&
-      isOptString(data, 'branchList', 1000) &&
-      isOptString(data, 'provinceLocation', 120) &&
-      data.reportNumber is string && data.reportNumber.size() <= 60 &&
-      data.reportPlace is string && data.reportPlace.size() <= 60 &&
-      isOptString(data, 'reportDay', 10) &&
-      isOptString(data, 'reportMonth', 10) &&
-      isOptString(data, 'reportYear', 10) &&
-      isOptString(data, 'dispatchRef', 400) &&
-      isOptString(data, 'planRef1', 500) &&
-      isOptString(data, 'planRef2', 500) &&
-      isOptString(data, 'studyBatchLabel', 120) &&
-      isNumberInRange(data.totalMembers, 0, 5000) &&
-      isNumberInRange(data.exemptMembers, 0, 5000) &&
-      isNumberInRange(data.quizMaxScore, 0, 40) &&
-      isOptString(data, 'propagandaSummary', 2000) &&
-      isOptString(data, 'achievements', 3000) &&
-      isOptString(data, 'limitations', 3000) &&
-      isOptString(data, 'recommendations', 2000) &&
-      isOptString(data, 'reportAuthorLabel', 200) &&
-      isOptString(data, 'recipients', 400) &&
-      isOptString(data, 'secretaryName', 120) &&
-      isOptString(data, 'adminPasswordHash', 128) &&
-      isOptBool(data, 'isExamOpen') &&
-      isOptString(data, 'examLockMessage', 500) &&
-      isOptNumberInRange(data, 'examDurationMinutes', 5, 240) &&
-      isOptString(data, 'activeContestId', 128) &&
+      strOk(data.get('higherCommitteeName', ''), 180) &&
+      strOk(data.parentCommitteeName, 180) &&
+      strOk(data.branchName, 100) &&
+      strOk(data.get('branchList', ''), 1000) &&
+      strOk(data.get('provinceLocation', ''), 120) &&
+      strOk(data.reportNumber, 60) &&
+      strOk(data.reportPlace, 60) &&
+      strOk(data.get('reportDay', ''), 10) &&
+      strOk(data.get('reportMonth', ''), 10) &&
+      strOk(data.get('reportYear', ''), 10) &&
+      strOk(data.get('dispatchRef', ''), 400) &&
+      strOk(data.get('planRef1', ''), 500) &&
+      strOk(data.get('planRef2', ''), 500) &&
+      strOk(data.get('studyBatchLabel', ''), 120) &&
+      numOk(data.totalMembers, 0, 5000) &&
+      numOk(data.exemptMembers, 0, 5000) &&
+      numOk(data.quizMaxScore, 0, 40) &&
+      strOk(data.get('propagandaSummary', ''), 2000) &&
+      strOk(data.get('achievements', ''), 3000) &&
+      strOk(data.get('limitations', ''), 3000) &&
+      strOk(data.get('recommendations', ''), 2000) &&
+      strOk(data.get('reportAuthorLabel', ''), 200) &&
+      strOk(data.get('recipients', ''), 400) &&
+      strOk(data.get('secretaryName', ''), 120) &&
+      strOk(data.get('adminPasswordHash', ''), 128) &&
+      data.get('isExamOpen', true) is bool &&
+      strOk(data.get('examLockMessage', ''), 500) &&
+      numOk(data.get('examDurationMinutes', 60), 5, 240) &&
+      strOk(data.get('activeContestId', ''), 128) &&
       data.updatedAt is timestamp;
+    }
+
+    function canWriteReportSettings(settingId, data, now) {
+      return isValidId(settingId) &&
+        settingId == 'report' &&
+        data.updatedAt == now &&
+        isValidReportSettings(data);
     }
 
     // Public exam submissions (access to admin UI gated by app admin password)
@@ -358,14 +359,8 @@ service cloud.firestore {
     match /contests/{contestId} {
       allow get: if isValidId(contestId);
       allow list: if resource.data.isArchived in [true, false];
-      allow create: if isValidId(contestId) &&
-        isValidContest(incoming()) &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isValidId(contestId) &&
-        isValidContest(incoming()) &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time;
+      allow create: if canCreateContest(contestId, request.resource.data, request.time);
+      allow update: if canUpdateContest(contestId, request.resource.data, resource.data, request.time);
       allow delete: if isValidId(contestId);
     }
 
@@ -373,10 +368,7 @@ service cloud.firestore {
     match /settings/{settingId} {
       allow get: if isValidId(settingId) && settingId == 'report';
       allow list: if false;
-      allow create, update: if isValidId(settingId) &&
-        settingId == 'report' &&
-        isValidReportSettings(incoming()) &&
-        incoming().updatedAt == request.time;
+      allow create, update: if canWriteReportSettings(settingId, request.resource.data, request.time);
       allow delete: if false;
     }
   }

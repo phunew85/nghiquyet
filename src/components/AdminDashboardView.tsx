@@ -16,7 +16,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AnswerOption,
   getQuestionsByGroup,
@@ -113,6 +113,10 @@ export function AdminDashboardView({
   const [settingsDraft, setSettingsDraft] = useState<ReportSettings>(settings);
   const [savingSettings, setSavingSettings] = useState(false);
   const [togglingExam, setTogglingExam] = useState(false);
+
+  useEffect(() => {
+    setSettingsDraft(settings);
+  }, [settings]);
 
   // Change password state
   const [newPwd, setNewPwd] = useState('');
@@ -725,7 +729,7 @@ export function AdminDashboardView({
                           type="button"
                           onClick={() => {
                             void exportEvaluationFormDocx(s, settings).catch(() =>
-                              showToast('Không thể tạo file Word. Vui lòng thử lại.')
+                              showErrorToast('Không thể tạo file Word. Vui lòng thử lại.')
                             );
                           }}
                           className="text-xs font-medium text-[#1D4ED8] hover:underline cursor-pointer"

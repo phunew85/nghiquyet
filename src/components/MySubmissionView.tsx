@@ -48,6 +48,7 @@ export function MySubmissionView({
   const [searchResults, setSearchResults] = useState<EvaluationSubmission[] | null>(null);
   const [previewPrint, setPreviewPrint] = useState(false);
   const [exportingWord, setExportingWord] = useState(false);
+  const [wordError, setWordError] = useState<string | null>(null);
 
   const runSearch = async (kw: string) => {
     const cleaned = kw.trim();
@@ -77,9 +78,12 @@ export function MySubmissionView({
 
   const handleExportWord = async () => {
     if (!submission) return;
+    setWordError(null);
     setExportingWord(true);
     try {
       await exportEvaluationFormDocx(submission, settings);
+    } catch {
+      setWordError('Không thể tạo file Word (.docx). Vui lòng thử lại hoặc dùng nút In / Lưu PDF (A4).');
     } finally {
       setExportingWord(false);
     }
@@ -128,6 +132,9 @@ export function MySubmissionView({
               </button>
             </div>
           </div>
+          {wordError && (
+            <p className="text-xs text-[#B91C1C] mt-2">{wordError}</p>
+          )}
           <p className="text-xs text-[#78716C] mt-2">
             Khi in chọn khổ <strong>A4</strong>, tỷ lệ <strong>100%</strong>, lề{' '}
             <strong>Không (None)</strong> và tắt <strong>Headers and footers</strong>.
@@ -318,6 +325,12 @@ export function MySubmissionView({
                 </button>
               </div>
             </div>
+
+            {wordError && (
+              <div className="bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-xs px-4 py-2.5 rounded-lg">
+                {wordError}
+              </div>
+            )}
 
             {isReturned && (
               <div className="bg-[#FFFBEB] border border-[#F59E0B] rounded-xl p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">

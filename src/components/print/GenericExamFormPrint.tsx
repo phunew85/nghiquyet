@@ -88,7 +88,7 @@ export function GenericExamFormPrint({
                 </tr>
               </thead>
               <tbody>
-                {sec.questions.map((q) => {
+                {(sec.questions || []).map((q) => {
                   const ans = customAnswers[q.id] || '';
                   return (
                     <tr key={q.id}>
