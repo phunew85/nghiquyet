@@ -407,7 +407,23 @@ export async function saveSubmissionGrade(
   submissionId: string,
   grade: GradeUpdateInput
 ): Promise<void> {
+  if (!submissionId) {
+    throw new Error('MISSING_SUBMISSION_ID');
+  }
   const path = `submissions/${submissionId}`;
+  const safeReflectionQuality: ReflectionQuality =
+    grade.reflectionQuality === 'relevant' || grade.reflectionQuality === 'not_relevant'
+      ? grade.reflectionQuality
+      : '';
+  const safeClassification: Classification =
+    grade.classification === 'tot' ||
+    grade.classification === 'dat' ||
+    grade.classification === 'chua_dat'
+      ? grade.classification
+      : '';
+  const safeConfirm = Boolean(grade.isConfirmed && grade.studyFullyCompleted);
+  const safeStatus: 'submitted' | 'confirmed' = safeConfirm ? 'confirmed' : 'submitted';
+
   try {
     await updateDoc(doc(db, 'submissions', submissionId), {
       isGraded: true,
@@ -415,18 +431,18 @@ export async function saveSubmissionGrade(
       studyFullyCompleted: Boolean(grade.studyFullyCompleted),
       studyRemark: clampStr(grade.studyRemark, 400),
       scoreStudy: clampNum(grade.scoreStudy, 0, 50),
-      scoreQuiz: clampNum(grade.scoreQuiz, 0, 40),
-      scoreReflection: clampNum(grade.scoreReflection, 0, 40),
-      scoreAwareness: clampNum(grade.scoreAwareness, 0, 40),
-      reflectionQuality: grade.reflectionQuality,
+      scoreQuiz: clampNum(grade.scoreQuiz, 0, 100),
+      scoreReflection: clampNum(grade.scoreReflection, 0, 100),
+      scoreAwareness: clampNum(grade.scoreAwareness, 0, 100),
+      reflectionQuality: safeReflectionQuality,
       reflectionRemark: clampStr(grade.reflectionRemark, 500),
       hasPropaganda: Boolean(grade.hasPropaganda),
       propagandaEvidence: clampStr(grade.propagandaEvidence, 500),
-      scorePropaganda: clampNum(grade.scorePropaganda, 0, 10),
-      totalScore: clampNum(grade.totalScore, 0, 100),
-      classification: grade.classification,
-      isConfirmed: Boolean(grade.isConfirmed && grade.studyFullyCompleted),
-      status: grade.status,
+      scorePropaganda: clampNum(grade.scorePropaganda, 0, 100),
+      totalScore: clampNum(grade.totalScore, 0, 1000),
+      classification: safeClassification,
+      isConfirmed: safeConfirm,
+      status: safeStatus,
       confirmDay: clampStr(grade.confirmDay, 10),
       confirmMonth: clampStr(grade.confirmMonth, 10),
       confirmYear: clampStr(grade.confirmYear, 10),
@@ -463,18 +479,22 @@ export async function returnSubmission(
 export async function createPaperSubmission(
   input: OnlineSubmissionInput & { isExempt?: boolean }
 ): Promise<string> {
+  const safeFullName = clampStr(input.fullName, 120);
+  if (!safeFullName) {
+    throw new Error('VALIDATION_EMPTY_NAME');
+  }
   const id = generateSubmissionId('paper');
   const path = `submissions/${id}`;
-  const cleanedAnswers = cleanAnswersMap(input.answers);
+  const cleanedAnswers = cleanAnswersMap(input.answers || {});
   const graded = gradeAnswers(cleanedAnswers);
 
   try {
     await setDoc(doc(db, 'submissions', id), {
       ownerId: id,
       source: 'paper',
-      fullName: clampStr(input.fullName, 120),
+      fullName: safeFullName,
       positionUnit: clampStr(input.positionUnit, 200),
-      partyCell: clampStr(input.partyCell || 'Chi bộ 1', 120),
+      partyCell: clampStr(input.partyCell || 'Chi bộ 1', 120) || 'Chi bộ 1',
       email: clampStr(input.email, 160),
       studyProvincialConf: Boolean(input.studyProvincialConf),
       studyProvincialLocation: clampStr(input.studyProvincialLocation, 200),
@@ -493,6 +513,12 @@ export async function createPaperSubmission(
       propSelf: Boolean(input.propSelf),
       propMethod: (input.propMethod ?? '').trim().slice(0, 1000),
       propTimePlaceAudience: (input.propTimePlaceAudience ?? '').trim().slice(0, 1000),
+      contestId: clampStr(input.contestId || DEFAULT_CONTEST_ID, 128) || DEFAULT_CONTEST_ID,
+      contestTitle: clampStr(input.contestTitle || '', 240),
+      formTemplate: 'party_awareness_36',
+      customAnswers: {},
+      autoScore: graded.totalCorrect,
+      maxAutoScore: QUESTIONS.length,
       status: 'submitted',
       isGraded: false,
       scoreStudy: 0,
@@ -672,8 +698,20 @@ export async function saveContest(
     updatedAt: serverTimestamp(),
   };
 
+  let shouldUpdate = isExisting;
+  if (shouldUpdate) {
+    try {
+      const snap = await getDoc(doc(db, 'contests', id));
+      if (!snap.exists()) {
+        shouldUpdate = false;
+      }
+    } catch {
+      // Keep shouldUpdate and handle error normally below
+    }
+  }
+
   try {
-    if (isExisting) {
+    if (shouldUpdate) {
       await updateDoc(doc(db, 'contests', id), payload);
     } else {
       await setDoc(doc(db, 'contests', id), {
@@ -683,7 +721,7 @@ export async function saveContest(
     }
     return id;
   } catch (error) {
-    handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, shouldUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 

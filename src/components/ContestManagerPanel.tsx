@@ -58,6 +58,7 @@ export function ContestManagerPanel({
   const [editing, setEditing] = useState<Omit<Contest, 'createdAt' | 'updatedAt'> | null>(null);
   const [isExisting, setIsExisting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const openCreateNew = () => {
@@ -119,6 +120,11 @@ export function ContestManagerPanel({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
+    setSaveError(null);
+    if (!editing.title.trim()) {
+      setSaveError('Tên cuộc thi không được để trống.');
+      return;
+    }
     setSaving(true);
     try {
       const normalizedSections = renumberSections(editing.sections);
@@ -131,6 +137,9 @@ export function ContestManagerPanel({
         isExisting
       );
       setEditing(null);
+    } catch (err) {
+      console.error('Save contest failed:', err);
+      setSaveError('Không thể lưu cuộc thi lên hệ thống. Vui lòng kiểm tra kết nối và thử lại.');
     } finally {
       setSaving(false);
     }
@@ -391,12 +400,21 @@ export function ContestManagerPanel({
               </div>
               <button
                 type="button"
-                onClick={() => setEditing(null)}
+                onClick={() => {
+                  setSaveError(null);
+                  setEditing(null);
+                }}
                 className="p-1.5 text-[#57534E] hover:text-[#1C1917] rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {saveError && (
+              <div className="mx-6 mt-4 text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-3.5 py-2.5 rounded-md">
+                {saveError}
+              </div>
+            )}
 
             <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
               {/* General Info */}

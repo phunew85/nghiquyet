@@ -25,7 +25,12 @@ import {
   TOTAL_QUESTIONS,
 } from '../data/questions';
 import { hashAdminPassword } from '../lib/crypto';
-import { GradeUpdateInput, OnlineSubmissionInput } from '../lib/firestoreService';
+import { flattenContestQuestions, QUESTION_TYPE_LABELS } from '../lib/contests';
+import {
+  describeSubmissionSaveError,
+  GradeUpdateInput,
+  OnlineSubmissionInput,
+} from '../lib/firestoreService';
 import {
   aggregateReportData,
   computeClassification,
@@ -102,6 +107,7 @@ export function AdminDashboardView({
   const [returningSub, setReturningSub] = useState<EvaluationSubmission | null>(null);
   const [paperOpen, setPaperOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
 
   // Settings form state
   const [settingsDraft, setSettingsDraft] = useState<ReportSettings>(settings);
@@ -115,9 +121,22 @@ export function AdminDashboardView({
   const [savingPwd, setSavingPwd] = useState(false);
 
   const showToast = (msg: string) => {
+    setErrorNotice(null);
     setNotice(msg);
-    setTimeout(() => setNotice(null), 3500);
+    setTimeout(() => setNotice(null), 4000);
   };
+
+  const showErrorToast = (msg: string) => {
+    setNotice(null);
+    setErrorNotice(msg);
+    setTimeout(() => setErrorNotice(null), 5000);
+  };
+
+  const contestMap = useMemo(() => {
+    const map = new Map<string, Contest>();
+    for (const c of contests) map.set(c.id, c);
+    return map;
+  }, [contests]);
 
   const branchOptions = useMemo(() => {
     const set = new Set<string>(parseBranchList(settings));
@@ -185,6 +204,9 @@ export function AdminDashboardView({
           ? 'Đã MỞ cổng làm bài thi trực tuyến. Đảng viên có thể vào làm bài.'
           : 'Đã KHÓA cổng làm bài thi trực tuyến. Trang làm bài hiện tạm ngừng tiếp nhận.'
       );
+    } catch (err) {
+      console.error('Toggle exam open failed:', err);
+      showErrorToast('Không thể cập nhật trạng thái cổng thi. Vui lòng kiểm tra kết nối và thử lại.');
     } finally {
       setTogglingExam(false);
     }
@@ -205,6 +227,9 @@ export function AdminDashboardView({
         adminPasswordHash: settings.adminPasswordHash || '',
       });
       showToast('Đã lưu cấu hình đơn vị và báo cáo. Toàn bộ giao diện & mẫu in đã cập nhật.');
+    } catch (err) {
+      console.error('Save settings failed:', err);
+      showErrorToast('Không thể lưu cấu hình đơn vị. Vui lòng kiểm tra kết nối và thử lại.');
     } finally {
       setSavingSettings(false);
     }
@@ -228,6 +253,9 @@ export function AdminDashboardView({
       setNewPwd('');
       setConfirmPwd('');
       showToast('Đã cập nhật mật khẩu quản trị viên mới.');
+    } catch (err) {
+      console.error('Change password failed:', err);
+      setPwdError('Không thể cập nhật mật khẩu lên hệ thống. Vui lòng thử lại.');
     } finally {
       setSavingPwd(false);
     }
@@ -378,6 +406,13 @@ export function AdminDashboardView({
         <div className="flex items-center gap-2 text-sm text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-4 py-3 rounded-lg">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{notice}</span>
+        </div>
+      )}
+
+      {errorNotice && (
+        <div className="flex items-center gap-2 text-sm text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-4 py-3 rounded-lg">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{errorNotice}</span>
         </div>
       )}
 
@@ -632,7 +667,10 @@ export function AdminDashboardView({
                         <div className="text-[11px] truncate">{s.positionUnit || '—'}</div>
                       </td>
                       <td className="py-3 px-3 text-right font-mono tabular-nums">
-                        {s.correctCount}/{TOTAL_QUESTIONS}
+                        {s.formTemplate === 'standard_exam' ||
+                        s.formTemplate === 'survey_assessment'
+                          ? `${s.autoScore ?? 0}/${s.maxAutoScore ?? (contestMap.get(s.contestId || '')?.maxScore ?? 100)}đ`
+                          : `${s.correctCount}/${TOTAL_QUESTIONS}`}
                       </td>
                       <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold">
                         {s.isGraded ? s.totalScore : '—'}
@@ -1254,6 +1292,7 @@ export function AdminDashboardView({
       {selectedSub && (
         <GradingModal
           submission={selectedSub}
+          contest={contestMap.get(selectedSub.contestId || 'default_party_36') || contests[0]}
           settings={settings}
           onClose={() => setSelectedSub(null)}
           onRequestReturn={() => {
@@ -1310,6 +1349,7 @@ export function AdminDashboardView({
 /* ==================== GRADING MODAL ==================== */
 function GradingModal({
   submission,
+  contest,
   settings,
   onClose,
   onRequestReturn,
@@ -1317,15 +1357,25 @@ function GradingModal({
   onDelete,
 }: {
   submission: EvaluationSubmission;
+  contest?: Contest;
   settings: ReportSettings;
   onClose: () => void;
   onRequestReturn: () => void;
   onSave: (grade: GradeUpdateInput) => Promise<void>;
   onDelete: () => Promise<void>;
 }) {
+  const isCustomContest =
+    submission.formTemplate === 'standard_exam' ||
+    submission.formTemplate === 'survey_assessment';
   const quizMax = settings.quizMaxScore ?? 30;
   const reflectionMax = Math.max(0, 40 - quizMax);
-  const autoQuizScore = Number(((submission.correctCount / TOTAL_QUESTIONS) * quizMax).toFixed(1));
+  const autoQuizScore = isCustomContest
+    ? Math.min(40, Math.max(0, Number(submission.autoScore) || 0))
+    : Number((((Number(submission.correctCount) || 0) / TOTAL_QUESTIONS) * quizMax).toFixed(1));
+  const customQuestions = useMemo(
+    () => (isCustomContest && contest ? flattenContestQuestions(contest.sections || []) : []),
+    [isCustomContest, contest]
+  );
 
   const [isExempt, setIsExempt] = useState(Boolean(submission.isExempt));
   const [studyFullyCompleted, setStudyFullyCompleted] = useState(
@@ -1375,6 +1425,9 @@ function GradingModal({
     submission.isGraded ? submission.isConfirmed : isFullyStudied(submission)
   );
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const scoreAwareness = Math.min(40, Math.max(0, Number((scoreQuiz + scoreReflection).toFixed(1))));
   const totalScore = Math.min(
@@ -1384,6 +1437,7 @@ function GradingModal({
   const classification = computeClassification(totalScore);
 
   const handleSave = async () => {
+    setSaveError(null);
     setSaving(true);
     try {
       const confirmFlag = isConfirmed && studyFullyCompleted;
@@ -1408,8 +1462,27 @@ function GradingModal({
         confirmMonth: settings.reportMonth || '01',
         confirmYear: settings.reportYear || '2027',
       });
+    } catch (err) {
+      console.error('Save grade failed:', err);
+      setSaveError(
+        describeSubmissionSaveError(err).replace('bài làm', 'kết quả chấm điểm')
+      );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    setSaveError(null);
+    setDeleting(true);
+    try {
+      await onDelete();
+    } catch (err) {
+      console.error('Delete submission failed:', err);
+      setSaveError('Không thể xóa phiếu khỏi hệ thống. Vui lòng thử lại.');
+      setConfirmingDelete(false);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -1419,11 +1492,13 @@ function GradingModal({
         <div className="px-6 py-4 border-b border-[#E5E0D8] flex items-center justify-between">
           <div>
             <h3 className="text-base font-bold text-[#1C1917]">
-              Chấm điểm Phần 3 · {submission.fullName}
+              Chấm điểm · {submission.fullName}
             </h3>
             <p className="text-xs text-[#57534E]">
-              {submission.partyCell} · Trắc nghiệm đúng {submission.correctCount}/{TOTAL_QUESTIONS}{' '}
-              câu ({((submission.correctCount / TOTAL_QUESTIONS) * 100).toFixed(1)}%)
+              {submission.partyCell} ·{' '}
+              {isCustomContest
+                ? `Điểm tự động ${submission.autoScore ?? 0}/${submission.maxAutoScore ?? contest?.maxScore ?? 100}`
+                : `Trắc nghiệm đúng ${submission.correctCount}/${TOTAL_QUESTIONS} câu (${(((Number(submission.correctCount) || 0) / TOTAL_QUESTIONS) * 100).toFixed(1)}%)`}
             </p>
           </div>
           <button
@@ -1468,22 +1543,43 @@ function GradingModal({
             </div>
           )}
 
-          <div className="bg-[#FAF8F5] border border-[#E5E0D8] rounded-md p-4 space-y-2 text-xs">
-            <div>
-              <strong>Liên hệ, vận dụng của đảng viên:</strong>{' '}
-              <span className="text-[#44403C] whitespace-pre-wrap">
-                {submission.practiceReflection || '(Chưa nhập nội dung)'}
-              </span>
+          {isCustomContest && customQuestions.length > 0 ? (
+            <div className="bg-[#FAF8F5] border border-[#E5E0D8] rounded-md p-4 space-y-2.5 text-xs">
+              <div className="font-semibold text-[#1C1917]">
+                Chi tiết câu trả lời ({contest?.title || submission.contestTitle || 'Cuộc thi'})
+              </div>
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                {customQuestions.map((q) => (
+                  <div key={q.id} className="border-t border-[#E5E0D8] pt-2">
+                    <div className="font-medium text-[#1C1917]">
+                      Câu {q.number} ({QUESTION_TYPE_LABELS[q.type]} · {q.points}đ): {q.prompt}
+                    </div>
+                    <div className="text-[#44403C] mt-0.5 whitespace-pre-wrap">
+                      <strong>Trả lời:</strong>{' '}
+                      {submission.customAnswers?.[q.id] || '(Chưa trả lời)'}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div>
-              <strong>Tuyên truyền:</strong>{' '}
-              {submission.propWithOrg ? 'Cùng cấp ủy/đơn vị' : ''}
-              {submission.propWithOrg && submission.propSelf ? '; ' : ''}
-              {submission.propSelf ? 'Tự tuyên truyền' : ''}
-              {!submission.propWithOrg && !submission.propSelf ? 'Chưa đánh dấu' : ''}
-              {submission.propMethod ? ` — ${submission.propMethod}` : ''}
+          ) : (
+            <div className="bg-[#FAF8F5] border border-[#E5E0D8] rounded-md p-4 space-y-2 text-xs">
+              <div>
+                <strong>Liên hệ, vận dụng của đảng viên:</strong>{' '}
+                <span className="text-[#44403C] whitespace-pre-wrap">
+                  {submission.practiceReflection || '(Chưa nhập nội dung)'}
+                </span>
+              </div>
+              <div>
+                <strong>Tuyên truyền:</strong>{' '}
+                {submission.propWithOrg ? 'Cùng cấp ủy/đơn vị' : ''}
+                {submission.propWithOrg && submission.propSelf ? '; ' : ''}
+                {submission.propSelf ? 'Tự tuyên truyền' : ''}
+                {!submission.propWithOrg && !submission.propSelf ? 'Chưa đánh dấu' : ''}
+                {submission.propMethod ? ` — ${submission.propMethod}` : ''}
+              </div>
             </div>
-          </div>
+          )}
 
           <label className="flex items-center gap-2 text-xs text-[#57534E]">
             <input
@@ -1657,18 +1753,44 @@ function GradingModal({
               <span>Xác nhận hoàn thành & khóa phiếu</span>
             </label>
           </div>
+          {saveError && (
+            <div className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-3.5 py-2.5 rounded-md">
+              {saveError}
+            </div>
+          )}
         </div>
 
         <div className="px-6 py-4 border-t border-[#E5E0D8] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={onDelete}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#991B1B] hover:underline cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Xóa phiếu</span>
-            </button>
+            {confirmingDelete ? (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-[#991B1B] font-medium">Xóa vĩnh viễn?</span>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleConfirmDelete}
+                  className="px-2.5 py-1 bg-[#991B1B] text-white rounded cursor-pointer disabled:opacity-60"
+                >
+                  {deleting ? 'Đang xóa...' : 'Xác nhận'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(false)}
+                  className="px-2.5 py-1 bg-[#F5F2ED] text-[#44403C] rounded cursor-pointer"
+                >
+                  Hủy
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#991B1B] hover:underline cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Xóa phiếu</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onRequestReturn}
@@ -1688,7 +1810,7 @@ function GradingModal({
             </button>
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || deleting}
               onClick={handleSave}
               className="px-5 py-2 text-sm font-medium text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer disabled:opacity-60"
             >
@@ -1745,6 +1867,9 @@ function ReturnSubmissionModal({
     setSaving(true);
     try {
       await onConfirmReturn(cleaned);
+    } catch (err) {
+      console.error('Return submission failed:', err);
+      setError('Không thể trả lại phiếu lên hệ thống. Vui lòng kiểm tra kết nối và thử lại.');
     } finally {
       setSaving(false);
     }
@@ -1882,10 +2007,15 @@ function PaperEntryModal({
   const [propSelf, setPropSelf] = useState(false);
   const [propMethod, setPropMethod] = useState('');
   const [saving, setSaving] = useState(false);
+  const [paperError, setPaperError] = useState<string | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim()) return;
+    setPaperError(null);
+    if (!fullName.trim()) {
+      setPaperError('Vui lòng nhập họ và tên đảng viên.');
+      return;
+    }
     setSaving(true);
     try {
       await onCreate({
@@ -1908,6 +2038,9 @@ function PaperEntryModal({
         propMethod,
         propTimePlaceAudience: '',
       });
+    } catch (err) {
+      console.error('Create paper submission failed:', err);
+      setPaperError('Không thể lưu phiếu giấy lên hệ thống. Vui lòng kiểm tra kết nối và thử lại.');
     } finally {
       setSaving(false);
     }
@@ -2076,6 +2209,11 @@ function PaperEntryModal({
           <div className="text-[11px] text-[#78716C] tabular-nums">
             Đã nhập {QUESTIONS.filter((q) => answers[q.id]).length}/{TOTAL_QUESTIONS} câu hỏi.
           </div>
+          {paperError && (
+            <div className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-3.5 py-2.5 rounded-md">
+              {paperError}
+            </div>
+          )}
         </div>
 
         <div className="px-6 py-4 border-t border-[#E5E0D8] flex justify-end gap-2">

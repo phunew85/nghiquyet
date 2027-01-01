@@ -403,8 +403,34 @@ function MainApp() {
 
   const handleSaveGrade = async (submissionId: string, grade: GradeUpdateInput) => {
     await saveSubmissionGrade(submissionId, grade);
-    await refreshAdminData();
-    if (submissionId === mySubId) await refreshMySubmission(submissionId);
+    const safeConfirm = Boolean(grade.isConfirmed && grade.studyFullyCompleted);
+    const patch = {
+      isGraded: true,
+      isExempt: Boolean(grade.isExempt),
+      studyFullyCompleted: Boolean(grade.studyFullyCompleted),
+      studyRemark: grade.studyRemark,
+      scoreStudy: grade.scoreStudy,
+      scoreQuiz: grade.scoreQuiz,
+      scoreReflection: grade.scoreReflection,
+      scoreAwareness: grade.scoreAwareness,
+      reflectionQuality: grade.reflectionQuality,
+      reflectionRemark: grade.reflectionRemark,
+      hasPropaganda: Boolean(grade.hasPropaganda),
+      propagandaEvidence: grade.propagandaEvidence,
+      scorePropaganda: grade.scorePropaganda,
+      totalScore: grade.totalScore,
+      classification: grade.classification,
+      isConfirmed: safeConfirm,
+      status: (safeConfirm ? 'confirmed' : 'submitted') as 'confirmed' | 'submitted',
+      confirmDay: grade.confirmDay,
+      confirmMonth: grade.confirmMonth,
+      confirmYear: grade.confirmYear,
+    };
+    setAllSubmissions((prev) => prev.map((s) => (s.id === submissionId ? { ...s, ...patch } : s)));
+    if (submissionId === mySubId) {
+      setMySubmission((prev) => (prev ? { ...prev, ...patch } : prev));
+    }
+    void refreshAdminData().catch(() => {});
   };
 
   const handleReturnSubmission = async (
@@ -413,27 +439,70 @@ function MainApp() {
     currentReturnCount = 0
   ) => {
     await returnSubmission(submissionId, reason, currentReturnCount);
-    await refreshAdminData();
-    if (submissionId === mySubId) await refreshMySubmission(submissionId);
+    const patch = {
+      status: 'returned' as const,
+      isConfirmed: false,
+      isGraded: false,
+      classification: '' as const,
+      returnReason: reason,
+      returnCount: Math.max(1, Math.floor(currentReturnCount) + 1),
+    };
+    setAllSubmissions((prev) => prev.map((s) => (s.id === submissionId ? { ...s, ...patch } : s)));
+    if (submissionId === mySubId) {
+      setMySubmission((prev) => (prev ? { ...prev, ...patch } : prev));
+    }
+    void refreshAdminData().catch(() => {});
   };
 
   const handleCreatePaper = async (input: OnlineSubmissionInput & { isExempt?: boolean }) => {
     await createPaperSubmission(input);
-    await refreshAdminData();
+    void refreshAdminData().catch(() => {});
   };
 
   const handleDeleteSubmission = async (submissionId: string) => {
     await removeSubmission(submissionId);
-    await refreshAdminData();
+    setAllSubmissions((prev) => prev.filter((s) => s.id !== submissionId));
     if (submissionId === mySubId) {
       setMySubId('');
       setMySubmission(null);
+      try {
+        localStorage.removeItem(MY_SUB_ID_KEY);
+      } catch {
+        // ignore
+      }
     }
+    void refreshAdminData().catch(() => {});
   };
 
   const handleSaveSettings = async (next: ReportSettings) => {
     await saveReportSettings(next);
     setSettings(next);
+    // Keep contests/default_party_36 in sync if an admin previously saved it to Firestore
+    const existingDefault = customContests.find((c) => c.id === DEFAULT_CONTEST_ID);
+    if (existingDefault) {
+      const nextDuration = Number(next.examDurationMinutes) >= 5 ? Number(next.examDurationMinutes) : 60;
+      const nextOpen = next.isExamOpen !== false;
+      if (
+        existingDefault.isOpen !== nextOpen ||
+        existingDefault.durationMinutes !== nextDuration ||
+        (next.examLockMessage && existingDefault.lockMessage !== next.examLockMessage)
+      ) {
+        try {
+          await saveContest(
+            {
+              ...existingDefault,
+              isOpen: nextOpen,
+              durationMinutes: nextDuration,
+              lockMessage: next.examLockMessage || existingDefault.lockMessage,
+            },
+            true
+          );
+          await loadContests();
+        } catch (err) {
+          console.warn('Could not sync default contest with settings:', err);
+        }
+      }
+    }
   };
 
   const handleSaveContest = async (
