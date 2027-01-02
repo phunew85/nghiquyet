@@ -19,8 +19,11 @@ import { FORM_TEMPLATE_LABELS, QUESTION_TYPE_LABELS } from '../lib/contests';
 import { getDeadlineStatus } from '../lib/deadline';
 import {
   Contest,
+  DEFAULT_SCHOOL_ID,
   EvaluationSubmission,
   parseBranchList,
+  PartyBranchConfig,
+  PartySchoolUnit,
   ReportSettings,
 } from '../types';
 
@@ -28,6 +31,9 @@ export interface ExamRegistrationInfo {
   fullName: string;
   positionUnit: string;
   partyCell: string;
+  schoolId?: string;
+  schoolName?: string;
+  branchId?: string;
   email: string;
   studyProvincialConf: boolean;
   studyProvincialLocation: string;
@@ -41,6 +47,8 @@ export interface ExamRegistrationInfo {
 
 interface HomeViewProps {
   settings: ReportSettings;
+  schools?: PartySchoolUnit[];
+  branches?: PartyBranchConfig[];
   contests: Contest[];
   selectedContest: Contest;
   onSelectContest: (contestId: string) => void;
@@ -63,6 +71,8 @@ interface HomeViewProps {
 
 export function HomeView({
   settings,
+  schools = [],
+  branches: branchConfigs = [],
   contests,
   selectedContest,
   onSelectContest,
@@ -75,17 +85,64 @@ export function HomeView({
   onLookupResult,
   onGoMine,
 }: HomeViewProps) {
-  const branches = useMemo(() => parseBranchList(settings), [settings]);
-  const defaultBranch = branches[0] || settings.branchName || 'Chi bộ 1';
+  const activeSchools = useMemo(
+    () => schools.filter((s) => s.isActive !== false),
+    [schools]
+  );
 
-  const [info, setInfo] = useState<ExamRegistrationInfo>(() => ({
-    ...initialRegistration,
-    partyCell: initialRegistration.partyCell || defaultBranch,
-  }));
+  const fallbackBranchNames = useMemo(() => parseBranchList(settings), [settings]);
+  const initialSchoolId =
+    initialRegistration.schoolId || activeSchools[0]?.id || DEFAULT_SCHOOL_ID;
+  const initialSchool =
+    activeSchools.find((s) => s.id === initialSchoolId) || activeSchools[0];
+
+  const getBranchesForSchool = (sId: string) => {
+    const matched = branchConfigs.filter(
+      (b) => b.schoolId === sId && b.isActive !== false
+    );
+    return matched;
+  };
+
+  const [info, setInfo] = useState<ExamRegistrationInfo>(() => {
+    const initSchoolBranches = getBranchesForSchool(initialSchoolId);
+    const matchedBranch = initSchoolBranches.find(
+      (b) => b.id === initialRegistration.branchId || b.name === initialRegistration.partyCell
+    ) || initSchoolBranches[0];
+    return {
+      ...initialRegistration,
+      schoolId: initialSchool?.id || DEFAULT_SCHOOL_ID,
+      schoolName: initialSchool?.name || settings.parentCommitteeName || '',
+      branchId: matchedBranch?.id || initialRegistration.branchId || '',
+      partyCell:
+        initialRegistration.partyCell ||
+        matchedBranch?.name ||
+        fallbackBranchNames[0] ||
+        settings.branchName ||
+        'Chi bộ 1',
+    };
+  });
   const [formError, setFormError] = useState<string | null>(null);
   const [blockedSubmission, setBlockedSubmission] = useState<EvaluationSubmission | null>(null);
   const [checkingDuplicate, setCheckingDuplicate] = useState(false);
   const [lookupText, setLookupText] = useState('');
+
+  const selectedSchoolId = info.schoolId || activeSchools[0]?.id || DEFAULT_SCHOOL_ID;
+  const selectedSchoolObj = useMemo(
+    () => activeSchools.find((s) => s.id === selectedSchoolId) || activeSchools[0] || null,
+    [activeSchools, selectedSchoolId]
+  );
+
+  const selectedSchoolBranchConfigs = useMemo(
+    () => branchConfigs.filter((b) => b.schoolId === selectedSchoolId && b.isActive !== false),
+    [branchConfigs, selectedSchoolId]
+  );
+
+  const branchOptionNames = useMemo(() => {
+    if (selectedSchoolBranchConfigs.length > 0) {
+      return selectedSchoolBranchConfigs.map((b) => b.name);
+    }
+    return fallbackBranchNames;
+  }, [selectedSchoolBranchConfigs, fallbackBranchNames]);
 
   const deadlineStatus = useMemo(
     () => getDeadlineStatus(settings, Date.now()),
@@ -93,16 +150,41 @@ export function HomeView({
   );
 
   useEffect(() => {
-    setInfo((prev) => ({
-      ...prev,
-      fullName: prev.fullName || initialRegistration.fullName,
-      positionUnit: prev.positionUnit || initialRegistration.positionUnit,
-      partyCell: prev.partyCell || initialRegistration.partyCell || defaultBranch,
-      email: prev.email || initialRegistration.email,
-      studyProvincialLocation:
-        prev.studyProvincialLocation || initialRegistration.studyProvincialLocation,
-    }));
-  }, [initialRegistration, defaultBranch]);
+    const firstBranchCfg = selectedSchoolBranchConfigs[0];
+    setInfo((prev) => {
+      const nextSchoolId = prev.schoolId || selectedSchoolObj?.id || DEFAULT_SCHOOL_ID;
+      const nextSchoolName = prev.schoolName || selectedSchoolObj?.name || settings.parentCommitteeName || '';
+      const validBranch =
+        selectedSchoolBranchConfigs.find(
+          (b) => b.id === prev.branchId || b.name === prev.partyCell
+        ) || firstBranchCfg;
+      return {
+        ...prev,
+        fullName: prev.fullName || initialRegistration.fullName,
+        positionUnit: prev.positionUnit || initialRegistration.positionUnit,
+        schoolId: nextSchoolId,
+        schoolName: nextSchoolName,
+        branchId: prev.branchId || validBranch?.id || '',
+        partyCell:
+          prev.partyCell ||
+          initialRegistration.partyCell ||
+          validBranch?.name ||
+          fallbackBranchNames[0] ||
+          settings.branchName ||
+          'Chi bộ 1',
+        email: prev.email || initialRegistration.email,
+        studyProvincialLocation:
+          prev.studyProvincialLocation || initialRegistration.studyProvincialLocation,
+      };
+    });
+  }, [
+    initialRegistration,
+    selectedSchoolObj,
+    selectedSchoolBranchConfigs,
+    fallbackBranchNames,
+    settings.parentCommitteeName,
+    settings.branchName,
+  ]);
 
   useEffect(() => {
     setFormError(null);
@@ -182,7 +264,18 @@ export function HomeView({
     }
     setCheckingDuplicate(true);
     try {
-      const result = await onStartExam(info, selectedContest);
+      const matchedBranchCfg = selectedSchoolBranchConfigs.find(
+        (b) => b.name.trim().toLowerCase() === info.partyCell.trim().toLowerCase()
+      );
+      const result = await onStartExam(
+        {
+          ...info,
+          schoolId: selectedSchoolObj?.id || info.schoolId || DEFAULT_SCHOOL_ID,
+          schoolName: selectedSchoolObj?.name || info.schoolName || settings.parentCommitteeName || '',
+          branchId: matchedBranchCfg?.id || info.branchId || '',
+        },
+        selectedContest
+      );
       if (!result.allowed) {
         setFormError(
           result.message || 'Họ và tên này đã hoàn thành bài thi, không thể thi lại lần mới.'
@@ -227,7 +320,11 @@ export function HomeView({
             {/* Left: Campaign Launch Editorial */}
             <div className="space-y-6 lg:pt-4">
               <div className="flex flex-wrap items-center gap-2 text-xs tracking-[0.06em] uppercase text-[#FDE68A]">
-                <span className="font-semibold">{settings.branchName}</span>
+                <span className="font-semibold">
+                  {activeSchools.length > 1
+                    ? selectedSchoolObj?.name || settings.parentCommitteeName
+                    : settings.branchName || selectedSchoolObj?.name || settings.parentCommitteeName}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{selectedContest.code || 'ĐỢT THI TRỰC TUYẾN'}</span>
                 <span aria-hidden="true">·</span>
@@ -445,6 +542,41 @@ export function HomeView({
                       />
                     </div>
 
+                    {activeSchools.length > 1 && (
+                      <div>
+                        <label className="block text-xs font-semibold text-[#1C1917] mb-1">
+                          Trường / Đảng bộ <span className="text-[#8F1519]">*</span>
+                        </label>
+                        <select
+                          value={selectedSchoolId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            const nextSchool = activeSchools.find((s) => s.id === nextId);
+                            const nextBranches = branchConfigs.filter(
+                              (b) => b.schoolId === nextId && b.isActive !== false
+                            );
+                            const firstBr = nextBranches[0];
+                            setInfo((p) => ({
+                              ...p,
+                              schoolId: nextId,
+                              schoolName: nextSchool?.name || '',
+                              branchId: firstBr?.id || '',
+                              partyCell: firstBr?.name || '',
+                            }));
+                            setBlockedSubmission(null);
+                            setFormError(null);
+                          }}
+                          className="w-full px-3 py-2.5 text-sm bg-white border border-[#D6D0C6] rounded-lg focus:outline-none focus:border-[#8F1519]"
+                        >
+                          {activeSchools.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
                         <label className="block text-xs font-semibold text-[#1C1917] mb-1">
@@ -463,19 +595,30 @@ export function HomeView({
                         <label className="block text-xs font-semibold text-[#1C1917] mb-1">
                           Chi bộ / Đơn vị <span className="text-[#8F1519]">*</span>
                         </label>
-                        {branches.length > 1 ? (
+                        {branchOptionNames.length > 0 ? (
                           <select
-                            value={branches.includes(info.partyCell) ? info.partyCell : '__custom__'}
+                            value={
+                              branchOptionNames.includes(info.partyCell)
+                                ? info.partyCell
+                                : '__custom__'
+                            }
                             onChange={(e) => {
                               if (e.target.value !== '__custom__') {
-                                setInfo((p) => ({ ...p, partyCell: e.target.value }));
+                                const foundCfg = selectedSchoolBranchConfigs.find(
+                                  (b) => b.name === e.target.value
+                                );
+                                setInfo((p) => ({
+                                  ...p,
+                                  partyCell: e.target.value,
+                                  branchId: foundCfg?.id || '',
+                                }));
                               } else {
-                                setInfo((p) => ({ ...p, partyCell: '' }));
+                                setInfo((p) => ({ ...p, partyCell: '', branchId: '' }));
                               }
                             }}
                             className="w-full px-3 py-2.5 text-sm bg-white border border-[#D6D0C6] rounded-lg focus:outline-none focus:border-[#8F1519]"
                           >
-                            {branches.map((b) => (
+                            {branchOptionNames.map((b) => (
                               <option key={b} value={b}>
                                 {b}
                               </option>
@@ -486,18 +629,22 @@ export function HomeView({
                           <input
                             type="text"
                             value={info.partyCell}
-                            onChange={(e) => setInfo((p) => ({ ...p, partyCell: e.target.value }))}
+                            onChange={(e) =>
+                              setInfo((p) => ({ ...p, partyCell: e.target.value, branchId: '' }))
+                            }
                             className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D6D0C6] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8F1519]/20 focus:border-[#8F1519]"
                           />
                         )}
                       </div>
                     </div>
 
-                    {branches.length > 1 && !branches.includes(info.partyCell) && (
+                    {branchOptionNames.length > 0 && !branchOptionNames.includes(info.partyCell) && (
                       <input
                         type="text"
                         value={info.partyCell}
-                        onChange={(e) => setInfo((p) => ({ ...p, partyCell: e.target.value }))}
+                        onChange={(e) =>
+                          setInfo((p) => ({ ...p, partyCell: e.target.value, branchId: '' }))
+                        }
                         placeholder="Nhập tên chi bộ / đơn vị..."
                         className="w-full px-3.5 py-2 text-sm border border-[#D6D0C6] rounded-lg focus:outline-none focus:border-[#8F1519]"
                       />

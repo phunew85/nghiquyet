@@ -14,10 +14,17 @@ import { MySubmissionView } from './components/MySubmissionView';
 import { PrintCenterView, PrintDocType } from './components/PrintCenterView';
 import { AppView, TopBar } from './components/TopBar';
 import { buildDefaultPartyContest } from './lib/contests';
+import { hashAdminPassword } from './lib/crypto';
 import {
   createPaperSubmission,
+  deleteAdminAccount,
+  deleteBranch,
   deleteContest,
+  deleteSchool,
+  fetchAllAdminAccounts,
+  fetchAllBranches,
   fetchAllContests,
+  fetchAllSchools,
   fetchAllSubmissionsAdmin,
   fetchReportSettings,
   fetchSubmissionById,
@@ -27,23 +34,34 @@ import {
   OnlineSubmissionInput,
   removeSubmission,
   returnSubmission,
+  saveAdminAccount,
+  saveBranch,
   saveContest,
   SavedPublicSubmission,
   savePublicSubmission,
   saveReportSettings,
+  saveSchool,
   saveSubmissionGrade,
   subscribeSubmissionById,
 } from './lib/firestoreService';
 import {
+  buildDefaultBranchesFromSettings,
+  buildDefaultSchoolFromSettings,
+} from './lib/orgUtils';
+import {
+  AdminAccount,
+  AdminSession,
   Contest,
   DEFAULT_CONTEST_ID,
   DEFAULT_REPORT_SETTINGS,
+  DEFAULT_SCHOOL_ID,
   EvaluationSubmission,
+  PartyBranchConfig,
+  PartySchoolUnit,
   ReportSettings,
 } from './types';
 
 const MY_SUB_ID_KEY = 'cb1_nk_my_submission_id_v1';
-const ADMIN_SESSION_KEY = 'cb1_nk_admin_unlocked_v1';
 const EXAM_SESSION_KEY = 'cb1_nk_exam_session_v1';
 
 interface ExamSessionState {
@@ -52,10 +70,18 @@ interface ExamSessionState {
   startedAtMs: number;
 }
 
-const emptyRegistration = (defaultBranch = 'Chi bộ 1'): ExamRegistrationInfo => ({
+const emptyRegistration = (
+  defaultBranch = 'Chi bộ 1',
+  defaultSchoolId = DEFAULT_SCHOOL_ID,
+  defaultSchoolName = '',
+  defaultBranchId = ''
+): ExamRegistrationInfo => ({
   fullName: '',
   positionUnit: '',
   partyCell: defaultBranch,
+  schoolId: defaultSchoolId,
+  schoolName: defaultSchoolName,
+  branchId: defaultBranchId,
   email: '',
   studyProvincialConf: true,
   studyProvincialLocation: '',
@@ -107,14 +133,14 @@ function MainApp() {
   const [myLoading, setMyLoading] = useState(false);
   const skipNextMyRefreshIdRef = useRef<string | null>(null);
 
-  // Admin password-protected state
-  const [isAdminUnlocked, setIsAdminUnlocked] = useState<boolean>(() => {
-    try {
-      return sessionStorage.getItem(ADMIN_SESSION_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  // Multi-school & branch state
+  const [rawSchools, setRawSchools] = useState<PartySchoolUnit[]>([]);
+  const [rawBranches, setRawBranches] = useState<PartyBranchConfig[]>([]);
+
+  // Scoped admin session kept strictly in memory (no password hashes/tokens in browser storage)
+  const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
+  const isAdminUnlocked = Boolean(adminSession);
+  const [adminAccounts, setAdminAccounts] = useState<AdminAccount[]>([]);
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [pendingViewAfterLogin, setPendingViewAfterLogin] = useState<AppView | null>(null);
   const [allSubmissions, setAllSubmissions] = useState<EvaluationSubmission[]>([]);
@@ -123,6 +149,32 @@ function MainApp() {
   // Print target shortcuts
   const [printDocType, setPrintDocType] = useState<PrintDocType>('evaluation');
   const [printSubId, setPrintSubId] = useState<string | null>(null);
+  const [printSchoolId, setPrintSchoolId] = useState<string | undefined>(undefined);
+  const [printBranchId, setPrintBranchId] = useState<string | undefined>(undefined);
+
+  const persistedSchoolIds = useMemo(
+    () => new Set(rawSchools.map((s) => s.id)),
+    [rawSchools]
+  );
+  const persistedBranchIds = useMemo(
+    () => new Set(rawBranches.map((b) => b.id)),
+    [rawBranches]
+  );
+
+  // Merge Firestore schools/branches with backwards-compatible legacy defaults from settings/report
+  const allSchools = useMemo<PartySchoolUnit[]>(() => {
+    const hasDefault = rawSchools.some((s) => s.id === DEFAULT_SCHOOL_ID);
+    if (hasDefault) return rawSchools;
+    return [buildDefaultSchoolFromSettings(settings), ...rawSchools];
+  }, [rawSchools, settings]);
+
+  const allBranches = useMemo<PartyBranchConfig[]>(() => {
+    const hasAnyDefaultSchoolBranch = rawBranches.some(
+      (b) => b.schoolId === DEFAULT_SCHOOL_ID
+    );
+    if (hasAnyDefaultSchoolBranch) return rawBranches;
+    return [...buildDefaultBranchesFromSettings(settings, DEFAULT_SCHOOL_ID), ...rawBranches];
+  }, [rawBranches, settings]);
 
   // Merge built-in default 36-question Party contest with Firestore custom contests
   const allContests = useMemo<Contest[]>(() => {
@@ -149,7 +201,13 @@ function MainApp() {
     setCustomContests(list);
   }, []);
 
-  // Load shared unit/report settings & contests on mount
+  const loadOrgData = useCallback(async () => {
+    const [sch, br] = await Promise.all([fetchAllSchools(), fetchAllBranches()]);
+    setRawSchools(sch);
+    setRawBranches(br);
+  }, []);
+
+  // Load shared unit/report settings, org hierarchy & contests on mount
   useEffect(() => {
     void fetchReportSettings().then((s) => {
       setSettings(s);
@@ -158,7 +216,8 @@ function MainApp() {
       }
     });
     void loadContests();
-  }, [loadContests]);
+    void loadOrgData();
+  }, [loadContests, loadOrgData]);
 
   // Load member's own submission if ID exists
   const refreshMySubmission = useCallback(async (id: string) => {
@@ -209,19 +268,26 @@ function MainApp() {
     return () => unsubscribe();
   }, [activeView, mySubId]);
 
-  // Load all submissions when admin is unlocked
+  // Load all submissions, org configs, and accounts when admin is unlocked
   const refreshAdminData = useCallback(async () => {
     if (!isAdminUnlocked) return;
     setAdminLoadError(null);
     try {
-      const [list, freshSettings, freshContests] = await Promise.all([
-        fetchAllSubmissionsAdmin(),
-        fetchReportSettings(),
-        fetchAllContests(),
-      ]);
+      const [list, freshSettings, freshContests, freshSchools, freshBranches, freshAccounts] =
+        await Promise.all([
+          fetchAllSubmissionsAdmin(),
+          fetchReportSettings(),
+          fetchAllContests(),
+          fetchAllSchools(),
+          fetchAllBranches(),
+          fetchAllAdminAccounts(),
+        ]);
       setAllSubmissions(list);
       setSettings(freshSettings);
       setCustomContests(freshContests);
+      setRawSchools(freshSchools);
+      setRawBranches(freshBranches);
+      setAdminAccounts(freshAccounts);
     } catch (error) {
       setAdminLoadError(
         error instanceof Error
@@ -252,13 +318,8 @@ function MainApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleAdminUnlockSuccess = () => {
-    setIsAdminUnlocked(true);
-    try {
-      sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
-    } catch {
-      // ignore
-    }
+  const handleAdminUnlockSuccess = (session: AdminSession) => {
+    setAdminSession(session);
     setShowAdminModal(false);
     if (pendingViewAfterLogin) {
       setActiveView(pendingViewAfterLogin);
@@ -267,13 +328,9 @@ function MainApp() {
   };
 
   const handleAdminLogout = () => {
-    setIsAdminUnlocked(false);
-    try {
-      sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    } catch {
-      // ignore
-    }
+    setAdminSession(null);
     setAllSubmissions([]);
+    setAdminAccounts([]);
     if (activeView === 'admin' || activeView === 'print') {
       setActiveView('home');
     }
@@ -299,7 +356,11 @@ function MainApp() {
   }> => {
     let existing: EvaluationSubmission | null = null;
     try {
-      existing = await findExistingSubmissionByName(info.fullName, contest.id);
+      existing = await findExistingSubmissionByName(
+        info.fullName,
+        contest.id,
+        info.schoolId || DEFAULT_SCHOOL_ID
+      );
     } catch (err) {
       console.error('Duplicate name check failed:', err);
       return {
@@ -385,7 +446,11 @@ function MainApp() {
     const contestId = input.contestId || DEFAULT_CONTEST_ID;
     let remoteExisting: EvaluationSubmission | null = null;
     try {
-      remoteExisting = await findExistingSubmissionByName(input.fullName, contestId);
+      remoteExisting = await findExistingSubmissionByName(
+        input.fullName,
+        contestId,
+        input.schoolId || DEFAULT_SCHOOL_ID
+      );
     } catch (err) {
       console.error('Pre-submit duplicate check failed:', err);
       throw new Error('DUPLICATE_CHECK_FAILED');
@@ -484,6 +549,9 @@ function MainApp() {
         fullName: mySubmission.fullName,
         positionUnit: mySubmission.positionUnit || '',
         partyCell: mySubmission.partyCell || settings.branchName || 'Chi bộ 1',
+        schoolId: mySubmission.schoolId || DEFAULT_SCHOOL_ID,
+        schoolName: mySubmission.schoolName || settings.parentCommitteeName || '',
+        branchId: mySubmission.branchId || '',
         email: mySubmission.email || '',
         studyProvincialConf: mySubmission.studyProvincialConf,
         studyProvincialLocation: mySubmission.studyProvincialLocation || '',
@@ -656,10 +724,87 @@ function MainApp() {
     }
   };
 
+  const handleSaveSchool = async (
+    schoolData: Omit<PartySchoolUnit, 'createdAt' | 'updatedAt'>,
+    isExisting: boolean
+  ): Promise<string> => {
+    const savedId = await saveSchool(schoolData, isExisting);
+    await loadOrgData();
+    if (savedId === DEFAULT_SCHOOL_ID) {
+      const nextSettings: ReportSettings = {
+        ...settings,
+        higherCommitteeName: schoolData.higherCommitteeName || settings.higherCommitteeName,
+        parentCommitteeName: schoolData.name || settings.parentCommitteeName,
+        provinceLocation: schoolData.provinceLocation || settings.provinceLocation,
+        reportPlace: schoolData.reportPlace || settings.reportPlace,
+        secretaryName: schoolData.secretaryName || settings.secretaryName,
+        totalMembers: Number(schoolData.totalMembers) || settings.totalMembers,
+        exemptMembers: Number(schoolData.exemptMembers) || 0,
+      };
+      try {
+        await saveReportSettings(nextSettings);
+        setSettings(nextSettings);
+      } catch (err) {
+        console.warn('Could not sync default school to report settings:', err);
+      }
+    }
+    return savedId;
+  };
+
+  const handleDeleteSchool = async (schoolId: string) => {
+    await deleteSchool(schoolId);
+    await loadOrgData();
+  };
+
+  const handleSaveBranch = async (
+    branchData: Omit<PartyBranchConfig, 'createdAt' | 'updatedAt'>,
+    isExisting: boolean
+  ): Promise<string> => {
+    const savedId = await saveBranch(branchData, isExisting);
+    await loadOrgData();
+    return savedId;
+  };
+
+  const handleDeleteBranch = async (branchId: string) => {
+    await deleteBranch(branchId);
+    await loadOrgData();
+  };
+
+  const handleSaveAdminAccount = async (
+    accountData: Omit<AdminAccount, 'createdAt' | 'updatedAt' | 'passwordHash'> & {
+      newPassword?: string;
+      existingPasswordHash?: string;
+    },
+    isExisting: boolean
+  ) => {
+    await saveAdminAccount(accountData, isExisting);
+    const list = await fetchAllAdminAccounts();
+    setAdminAccounts(list);
+  };
+
+  const handleDeleteAdminAccount = async (accountId: string) => {
+    await deleteAdminAccount(accountId);
+    setAdminAccounts((prev) => prev.filter((a) => a.id !== accountId));
+  };
+
+  const handleChangeMasterPassword = async (newPwd: string) => {
+    const nextHash = await hashAdminPassword(newPwd.trim());
+    const next = { ...settings, adminPasswordHash: nextHash };
+    await saveReportSettings(next);
+    setSettings(next);
+  };
+
   const initialRegInfo = useMemo<ExamRegistrationInfo>(() => {
     if (examSession?.registration) return examSession.registration;
-    return emptyRegistration(settings.branchName || 'Chi bộ 1');
-  }, [examSession, settings.branchName]);
+    const firstSchool = allSchools[0];
+    const firstBranch = allBranches.find((b) => b.schoolId === (firstSchool?.id || DEFAULT_SCHOOL_ID));
+    return emptyRegistration(
+      firstBranch?.name || settings.branchName || 'Chi bộ 1',
+      firstSchool?.id || DEFAULT_SCHOOL_ID,
+      firstSchool?.name || settings.parentCommitteeName || '',
+      firstBranch?.id || ''
+    );
+  }, [examSession, allSchools, allBranches, settings.branchName, settings.parentCommitteeName]);
 
   return (
     <div className="print-app-shell min-h-screen flex flex-col bg-[#FAF8F5] text-[#1C1917]">
@@ -668,6 +813,7 @@ function MainApp() {
         onChangeView={navigateTo}
         settings={settings}
         isAdminUnlocked={isAdminUnlocked}
+        adminLabel={adminSession?.displayName}
         mySubmissionReturned={mySubmission?.status === 'returned'}
         onRequestAdminLogin={() => {
           setPendingViewAfterLogin('admin');
@@ -680,6 +826,8 @@ function MainApp() {
         {activeView === 'home' && (
           <HomeView
             settings={settings}
+            schools={allSchools}
+            branches={allBranches}
             contests={allContests}
             selectedContest={selectedContest}
             onSelectContest={(id) => setSelectedContestId(id)}
@@ -789,16 +937,29 @@ function MainApp() {
           </div>
         )}
 
-        {activeView === 'admin' && isAdminUnlocked && (
+        {activeView === 'admin' && isAdminUnlocked && adminSession && (
           <AdminDashboardView
+            adminSession={adminSession}
             submissions={allSubmissions}
             settings={settings}
+            schools={allSchools}
+            branches={allBranches}
+            persistedSchoolIds={persistedSchoolIds}
+            persistedBranchIds={persistedBranchIds}
+            adminAccounts={adminAccounts}
             contests={allContests}
             activeContestId={activeContestId}
             onSaveContest={handleSaveContest}
             onDeleteContest={handleDeleteContest}
             onSetActiveContest={handleSetActiveContest}
             onToggleContestOpen={handleToggleContestOpen}
+            onSaveSchool={handleSaveSchool}
+            onDeleteSchool={handleDeleteSchool}
+            onSaveBranch={handleSaveBranch}
+            onDeleteBranch={handleDeleteBranch}
+            onSaveAdminAccount={handleSaveAdminAccount}
+            onDeleteAdminAccount={handleDeleteAdminAccount}
+            onChangeMasterPassword={handleChangeMasterPassword}
             onSaveGrade={handleSaveGrade}
             onReturnSubmission={handleReturnSubmission}
             onCreatePaper={handleCreatePaper}
@@ -809,12 +970,16 @@ function MainApp() {
               setPrintSubId(id);
               setActiveView('print');
             }}
-            onGoPrintReport={() => {
+            onGoPrintReport={(sId, bId) => {
               setPrintDocType('report');
+              setPrintSchoolId(sId);
+              setPrintBranchId(bId);
               setActiveView('print');
             }}
-            onGoPrintRoster={() => {
+            onGoPrintRoster={(sId, bId) => {
               setPrintDocType('roster');
+              setPrintSchoolId(sId);
+              setPrintBranchId(bId);
               setActiveView('print');
             }}
           />
@@ -824,9 +989,14 @@ function MainApp() {
           <PrintCenterView
             submissions={allSubmissions}
             settings={settings}
+            adminSession={adminSession}
+            schools={allSchools}
+            branches={allBranches}
             contests={allContests}
             initialDocType={printDocType}
             initialSubmissionId={printSubId}
+            initialSchoolId={printSchoolId}
+            initialBranchId={printBranchId}
           />
         )}
       </main>

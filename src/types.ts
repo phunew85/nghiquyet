@@ -73,6 +73,11 @@ export interface EvaluationSubmission {
   autoScore?: number;
   maxAutoScore?: number;
 
+  // Hỗ trợ đa trường (Đảng bộ) & đa chi bộ
+  schoolId?: string;
+  schoolName?: string;
+  branchId?: string;
+
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -136,6 +141,84 @@ export interface Contest {
 }
 
 export const DEFAULT_CONTEST_ID = 'default_party_36';
+export const DEFAULT_SCHOOL_ID = 'default_school';
+
+export type AdminRole = 'super_admin' | 'school_admin' | 'branch_admin';
+
+export interface PartySchoolUnit {
+  id: string;
+  code: string;
+  name: string; // e.g., ĐẢNG BỘ TRƯỜNG TIỂU HỌC VÀ THCS NGUYỄN KHUYẾN
+  higherCommitteeName: string; // e.g., ĐẢNG BỘ PHƯỜNG BUÔN HỒ
+  reportHeaderTitle: string; // e.g., BAN CHẤP HÀNH ĐẢNG BỘ or ĐẢNG ỦY
+  provinceLocation: string;
+  reportPlace: string;
+  reportNumber: string;
+  reportDay: string;
+  reportMonth: string;
+  reportYear: string;
+  dispatchRef: string;
+  planRef1: string;
+  planRef2: string;
+  studyBatchLabel: string;
+  totalMembers: number;
+  exemptMembers: number;
+  secretaryName: string;
+  reportAuthorLabel: string;
+  recipients: string;
+  propagandaSummary: string;
+  achievements: string;
+  limitations: string;
+  recommendations: string;
+  isActive: boolean;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface PartyBranchConfig {
+  id: string;
+  schoolId: string;
+  name: string; // e.g., Chi bộ 1
+  reportNumber: string;
+  reportDay: string;
+  reportMonth: string;
+  reportYear: string;
+  totalMembers: number;
+  exemptMembers: number;
+  secretaryName: string;
+  reportAuthorLabel: string;
+  recipients: string;
+  propagandaSummary: string;
+  achievements: string;
+  limitations: string;
+  recommendations: string;
+  isActive: boolean;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface AdminAccount {
+  id: string;
+  username: string;
+  displayName: string;
+  role: Exclude<AdminRole, 'super_admin'>;
+  schoolId: string;
+  branchId: string; // '' for school_admin
+  passwordHash: string;
+  isActive: boolean;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface AdminSession {
+  accountId: string;
+  username: string;
+  displayName: string;
+  role: AdminRole;
+  schoolId: string; // '' for super_admin
+  branchId: string; // '' for super_admin and school_admin
+  isMaster?: boolean;
+}
 
 export interface ReportSettings {
   // Multi-unit hierarchy configuration

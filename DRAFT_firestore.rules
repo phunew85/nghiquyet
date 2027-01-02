@@ -111,6 +111,9 @@ service cloud.firestore {
         'customAnswers',
         'autoScore',
         'maxAutoScore',
+        'schoolId',
+        'schoolName',
+        'branchId',
         'createdAt',
         'updatedAt'
       ]);
@@ -121,57 +124,38 @@ service cloud.firestore {
       data.ownerId is string &&
       data.source in ['online', 'paper'] &&
       data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
-      strOk(data.positionUnit, 200) &&
-      strOk(data.partyCell, 120) &&
-      strOk(data.get('email', ''), 160) &&
+      data.positionUnit is string && data.positionUnit.size() <= 200 &&
+      data.partyCell is string && data.partyCell.size() <= 120 &&
       data.studyProvincialConf is bool &&
-      strOk(data.get('studyProvincialLocation', ''), 200) &&
       data.studyLocalConf is bool &&
-      strOk(data.get('studyLocalTime', ''), 100) &&
-      strOk(data.get('studyLocalLocation', ''), 200) &&
       data.studyMakeupOrOther is bool &&
-      strOk(data.get('studyMakeupTime', ''), 100) &&
-      strOk(data.get('studyMakeupLocation', ''), 200) &&
-      data.get('isExempt', false) is bool &&
-      mapOk(data.answers, 36) &&
-      numOk(data.correctCount, 0, 150) &&
-      numOk(data.answeredCount, 0, 150) &&
-      strOk(data.practiceReflection, 8000) &&
+      data.answers is map && data.answers.size() <= 36 &&
+      data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 150 &&
+      data.answeredCount is number && data.answeredCount >= 0 && data.answeredCount <= 150 &&
+      data.practiceReflection is string && data.practiceReflection.size() <= 8000 &&
       data.propWithOrg is bool &&
       data.propSelf is bool &&
-      strOk(data.propMethod, 1000) &&
-      strOk(data.propTimePlaceAudience, 1000) &&
+      data.propMethod is string && data.propMethod.size() <= 1000 &&
+      data.propTimePlaceAudience is string && data.propTimePlaceAudience.size() <= 1000 &&
       data.status in ['submitted', 'confirmed', 'returned'] &&
       data.isGraded is bool &&
-      data.get('studyFullyCompleted', false) is bool &&
-      strOk(data.get('studyRemark', ''), 400) &&
-      numOk(data.scoreStudy, 0, 50) &&
-      numOk(data.get('scoreQuiz', 0), 0, 100) &&
-      numOk(data.get('scoreReflection', 0), 0, 100) &&
-      numOk(data.scoreAwareness, 0, 100) &&
-      data.get('reflectionQuality', '') in ['', 'relevant', 'not_relevant'] &&
-      strOk(data.get('reflectionRemark', ''), 500) &&
-      data.get('hasPropaganda', false) is bool &&
-      strOk(data.get('propagandaEvidence', ''), 500) &&
-      numOk(data.scorePropaganda, 0, 100) &&
-      numOk(data.totalScore, 0, 1000) &&
+      data.scoreStudy is number && data.scoreStudy >= 0 && data.scoreStudy <= 50 &&
+      data.scoreAwareness is number && data.scoreAwareness >= 0 && data.scoreAwareness <= 100 &&
+      data.scorePropaganda is number && data.scorePropaganda >= 0 && data.scorePropaganda <= 100 &&
+      data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 1000 &&
       data.classification in ['', 'tot', 'dat', 'chua_dat'] &&
       data.isConfirmed is bool &&
-      strOk(data.get('confirmDay', ''), 10) &&
-      strOk(data.get('confirmMonth', ''), 10) &&
-      strOk(data.get('confirmYear', ''), 10) &&
-      strOk(data.get('returnReason', ''), 1000) &&
-      optTsOk(data.get('returnedAt', null)) &&
-      optTsOk(data.get('resubmittedAt', null)) &&
-      numOk(data.get('returnCount', 0), 0, 50) &&
-      strOk(data.get('contestId', ''), 128) &&
-      strOk(data.get('contestTitle', ''), 240) &&
+      data.get('reflectionQuality', '') in ['', 'relevant', 'not_relevant'] &&
       data.get('formTemplate', 'party_awareness_36') in ['party_awareness_36', 'standard_exam', 'survey_assessment'] &&
-      numOk(data.get('startedAtMs', 0), 0, 4102444800000) &&
-      numOk(data.get('submittedAtMs', 0), 0, 4102444800000) &&
-      mapOk(data.get('customAnswers', {}), 150) &&
-      numOk(data.get('autoScore', 0), 0, 1000) &&
-      numOk(data.get('maxAutoScore', 0), 0, 1000) &&
+      data.get('customAnswers', {}) is map &&
+      data.get('schoolId', '') is string &&
+      data.get('schoolName', '') is string &&
+      data.get('branchId', '') is string &&
+      data.get('contestId', '') is string &&
+      data.get('returnCount', 0) is number &&
+      data.get('isExempt', false) is bool &&
+      data.get('studyFullyCompleted', false) is bool &&
+      data.get('hasPropaganda', false) is bool &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -352,7 +336,157 @@ service cloud.firestore {
         isValidReportSettings(data);
     }
 
-    // Public exam submissions (access to admin UI gated by app admin password)
+    function isValidSchool(data) {
+      return data.keys().hasAll([
+        'name',
+        'totalMembers',
+        'exemptMembers',
+        'isActive',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'code',
+        'name',
+        'higherCommitteeName',
+        'reportHeaderTitle',
+        'provinceLocation',
+        'reportPlace',
+        'reportNumber',
+        'reportDay',
+        'reportMonth',
+        'reportYear',
+        'dispatchRef',
+        'planRef1',
+        'planRef2',
+        'studyBatchLabel',
+        'totalMembers',
+        'exemptMembers',
+        'secretaryName',
+        'reportAuthorLabel',
+        'recipients',
+        'propagandaSummary',
+        'achievements',
+        'limitations',
+        'recommendations',
+        'isActive',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      strOk(data.get('code', ''), 64) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+      strOk(data.get('higherCommitteeName', ''), 180) &&
+      strOk(data.get('reportHeaderTitle', ''), 120) &&
+      strOk(data.get('provinceLocation', ''), 120) &&
+      strOk(data.get('reportPlace', ''), 60) &&
+      strOk(data.get('reportNumber', ''), 60) &&
+      strOk(data.get('reportDay', ''), 10) &&
+      strOk(data.get('reportMonth', ''), 10) &&
+      strOk(data.get('reportYear', ''), 10) &&
+      strOk(data.get('dispatchRef', ''), 400) &&
+      strOk(data.get('planRef1', ''), 500) &&
+      strOk(data.get('planRef2', ''), 500) &&
+      strOk(data.get('studyBatchLabel', ''), 120) &&
+      numOk(data.totalMembers, 0, 10000) &&
+      numOk(data.exemptMembers, 0, 10000) &&
+      strOk(data.get('secretaryName', ''), 120) &&
+      strOk(data.get('reportAuthorLabel', ''), 200) &&
+      strOk(data.get('recipients', ''), 400) &&
+      strOk(data.get('propagandaSummary', ''), 2000) &&
+      strOk(data.get('achievements', ''), 3000) &&
+      strOk(data.get('limitations', ''), 3000) &&
+      strOk(data.get('recommendations', ''), 2000) &&
+      data.isActive is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll([
+        'schoolId',
+        'name',
+        'totalMembers',
+        'exemptMembers',
+        'isActive',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'schoolId',
+        'name',
+        'reportNumber',
+        'reportDay',
+        'reportMonth',
+        'reportYear',
+        'totalMembers',
+        'exemptMembers',
+        'secretaryName',
+        'reportAuthorLabel',
+        'recipients',
+        'propagandaSummary',
+        'achievements',
+        'limitations',
+        'recommendations',
+        'isActive',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.schoolId) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+      strOk(data.get('reportNumber', ''), 60) &&
+      strOk(data.get('reportDay', ''), 10) &&
+      strOk(data.get('reportMonth', ''), 10) &&
+      strOk(data.get('reportYear', ''), 10) &&
+      numOk(data.totalMembers, 0, 5000) &&
+      numOk(data.exemptMembers, 0, 5000) &&
+      strOk(data.get('secretaryName', ''), 120) &&
+      strOk(data.get('reportAuthorLabel', ''), 200) &&
+      strOk(data.get('recipients', ''), 400) &&
+      strOk(data.get('propagandaSummary', ''), 2000) &&
+      strOk(data.get('achievements', ''), 3000) &&
+      strOk(data.get('limitations', ''), 3000) &&
+      strOk(data.get('recommendations', ''), 2000) &&
+      data.isActive is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAccount(data) {
+      return data.keys().hasAll([
+        'username',
+        'displayName',
+        'role',
+        'schoolId',
+        'branchId',
+        'passwordHash',
+        'isActive',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'username',
+        'displayName',
+        'role',
+        'schoolId',
+        'branchId',
+        'passwordHash',
+        'isActive',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.username is string && data.username.size() >= 3 && data.username.size() <= 40 &&
+      data.username.matches('^[a-z0-9._\\-]+$') &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.role in ['school_admin', 'branch_admin'] &&
+      isValidId(data.schoolId) &&
+      strOk(data.branchId, 128) &&
+      data.passwordHash is string && data.passwordHash.size() == 64 &&
+      data.isActive is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Public exam submissions (access to admin UI gated by app admin accounts)
     match /submissions/{submissionId} {
       allow get: if isValidId(submissionId);
       allow list: if resource.data.source in ['online', 'paper'];
@@ -376,6 +510,53 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if canWriteReportSettings(settingId, request.resource.data, request.time);
       allow delete: if false;
+    }
+
+    // Multi-school Party Committee configurations
+    match /schools/{schoolId} {
+      allow get: if isValidId(schoolId);
+      allow list: if resource.data.isActive in [true, false];
+      allow create: if isValidId(schoolId) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time &&
+        isValidSchool(request.resource.data);
+      allow update: if isValidId(schoolId) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time &&
+        isValidSchool(request.resource.data);
+      allow delete: if isValidId(schoolId);
+    }
+
+    // Multi-branch (Chi bộ) configurations scoped under schools
+    match /branches/{branchId} {
+      allow get: if isValidId(branchId);
+      allow list: if resource.data.isActive in [true, false];
+      allow create: if isValidId(branchId) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time &&
+        isValidBranch(request.resource.data);
+      allow update: if isValidId(branchId) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.schoolId == resource.data.schoolId &&
+        request.resource.data.updatedAt == request.time &&
+        isValidBranch(request.resource.data);
+      allow delete: if isValidId(branchId);
+    }
+
+    // Role-scoped admin accounts (Bí thư Đảng ủy trường & Bí thư Chi bộ)
+    match /adminAccounts/{accountId} {
+      allow get: if isValidId(accountId);
+      allow list: if resource.data.role in ['school_admin', 'branch_admin'];
+      allow create: if isValidId(accountId) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time &&
+        isValidAdminAccount(request.resource.data);
+      allow update: if isValidId(accountId) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.username == resource.data.username &&
+        request.resource.data.updatedAt == request.time &&
+        isValidAdminAccount(request.resource.data);
+      allow delete: if isValidId(accountId);
     }
   }
 }

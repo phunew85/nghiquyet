@@ -59,6 +59,9 @@
         "customAnswers": { "type": "object" },
         "autoScore": { "type": "number" },
         "maxAutoScore": { "type": "number" },
+        "schoolId": { "type": "string", "maxLength": 128 },
+        "schoolName": { "type": "string", "maxLength": 200 },
+        "branchId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -179,6 +182,83 @@
         "quizMaxScore",
         "updatedAt"
       ]
+    },
+    "PartySchoolUnit": {
+      "title": "Đơn vị trường / Đảng bộ cơ sở",
+      "description": "Lưu trữ cấu hình báo cáo, quân số và thông tin hành chính riêng của từng Đảng bộ trường.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 200 },
+        "higherCommitteeName": { "type": "string", "maxLength": 180 },
+        "reportHeaderTitle": { "type": "string", "maxLength": 120 },
+        "provinceLocation": { "type": "string", "maxLength": 120 },
+        "reportPlace": { "type": "string", "maxLength": 60 },
+        "reportNumber": { "type": "string", "maxLength": 60 },
+        "reportDay": { "type": "string", "maxLength": 10 },
+        "reportMonth": { "type": "string", "maxLength": 10 },
+        "reportYear": { "type": "string", "maxLength": 10 },
+        "dispatchRef": { "type": "string", "maxLength": 400 },
+        "planRef1": { "type": "string", "maxLength": 500 },
+        "planRef2": { "type": "string", "maxLength": 500 },
+        "studyBatchLabel": { "type": "string", "maxLength": 120 },
+        "totalMembers": { "type": "number" },
+        "exemptMembers": { "type": "number" },
+        "secretaryName": { "type": "string", "maxLength": 120 },
+        "reportAuthorLabel": { "type": "string", "maxLength": 200 },
+        "recipients": { "type": "string", "maxLength": 400 },
+        "propagandaSummary": { "type": "string", "maxLength": 2000 },
+        "achievements": { "type": "string", "maxLength": 3000 },
+        "limitations": { "type": "string", "maxLength": 3000 },
+        "recommendations": { "type": "string", "maxLength": 2000 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "totalMembers", "exemptMembers", "isActive", "createdAt", "updatedAt"]
+    },
+    "PartyBranchConfig": {
+      "title": "Chi bộ trực thuộc",
+      "description": "Lưu trữ cấu hình báo cáo, quân số và thông tin Bí thư riêng của từng Chi bộ thuộc một Đảng bộ trường.",
+      "type": "object",
+      "properties": {
+        "schoolId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "reportNumber": { "type": "string", "maxLength": 60 },
+        "reportDay": { "type": "string", "maxLength": 10 },
+        "reportMonth": { "type": "string", "maxLength": 10 },
+        "reportYear": { "type": "string", "maxLength": 10 },
+        "totalMembers": { "type": "number" },
+        "exemptMembers": { "type": "number" },
+        "secretaryName": { "type": "string", "maxLength": 120 },
+        "reportAuthorLabel": { "type": "string", "maxLength": 200 },
+        "recipients": { "type": "string", "maxLength": 400 },
+        "propagandaSummary": { "type": "string", "maxLength": 2000 },
+        "achievements": { "type": "string", "maxLength": 3000 },
+        "limitations": { "type": "string", "maxLength": 3000 },
+        "recommendations": { "type": "string", "maxLength": 2000 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schoolId", "name", "totalMembers", "exemptMembers", "isActive", "createdAt", "updatedAt"]
+    },
+    "AdminAccount": {
+      "title": "Tài khoản quản trị phân quyền theo Đảng bộ / Chi bộ",
+      "description": "Lưu tài khoản Bí thư Đảng ủy trường và Bí thư Chi bộ với mật khẩu đã băm SHA-256.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "maxLength": 40, "pattern": "^[a-z0-9._\\-]{3,40}$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["school_admin", "branch_admin"] },
+        "schoolId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "passwordHash": { "type": "string", "maxLength": 128 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "displayName", "role", "schoolId", "branchId", "passwordHash", "isActive", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -193,6 +273,18 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/ReportSettings" },
       "description": "Lưu cấu hình đơn vị, danh sách chi bộ, văn bản căn cứ, cuộc thi hiện hành và mã băm mật khẩu quản trị tại /settings/report."
+    },
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/PartySchoolUnit" },
+      "description": "Lưu cấu hình báo cáo và thông tin hành chính cho nhiều đơn vị trường / Đảng bộ cơ sở."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/PartyBranchConfig" },
+      "description": "Lưu cấu hình báo cáo và quân số riêng cho từng Chi bộ trực thuộc một Đảng bộ trường."
+    },
+    "/adminAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/AdminAccount" },
+      "description": "Lưu tài khoản quản trị phân quyền cho Bí thư Đảng ủy trường và Bí thư Chi bộ."
     }
   }
 }

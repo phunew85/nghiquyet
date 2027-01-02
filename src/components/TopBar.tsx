@@ -1,7 +1,7 @@
 import { Lock, LogOut, Menu, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
 import partyBannerBg from '../assets/images/party_banner_bg_1798714716871.jpg';
-import { formatBranchTitle, ReportSettings } from '../types';
+import { ReportSettings } from '../types';
 import { PartyFlag } from './PartyEmblem';
 
 export type AppView = 'home' | 'exam' | 'mine' | 'admin' | 'print';
@@ -11,6 +11,7 @@ interface TopBarProps {
   onChangeView: (view: AppView) => void;
   settings: ReportSettings;
   isAdminUnlocked: boolean;
+  adminLabel?: string;
   mySubmissionReturned?: boolean;
   onRequestAdminLogin: () => void;
   onAdminLogout: () => void;
@@ -21,6 +22,7 @@ export function TopBar({
   onChangeView,
   settings,
   isAdminUnlocked,
+  adminLabel,
   mySubmissionReturned = false,
   onRequestAdminLogin,
   onAdminLogout,
@@ -46,8 +48,6 @@ export function TopBar({
     month: '2-digit',
     year: 'numeric',
   }).format(new Date());
-
-  const shortBranch = formatBranchTitle(settings.branchName);
 
   return (
     <div className="no-print">
@@ -151,14 +151,6 @@ export function TopBar({
       {/* Tầng 3: Thanh điều hướng chính (sticky gọn nhẹ 48px) */}
       <header className="sticky top-0 z-40 bg-white/97 backdrop-blur border-b border-[#D9D1C3] shadow-[0_1px_3px_rgba(28,25,23,0.06)]">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-6">
-          <button
-            type="button"
-            onClick={() => handleSelect('home')}
-            className="font-serif text-[15px] font-bold tracking-[0.01em] text-[#8F1519] whitespace-nowrap shrink-0 cursor-pointer max-w-[210px] truncate uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8F1519]"
-          >
-            {shortBranch}
-          </button>
-
           <nav className="hidden md:flex items-center gap-7" aria-label="Điều hướng chính">
             {navItems.map((item) => {
               const isActive = activeView === item.id;
@@ -195,7 +187,7 @@ export function TopBar({
                 className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#166534] bg-[#F0FDF4] hover:bg-[#DCFCE7] border border-[#BBF7D0] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>Quản trị</span>
+                <span className="max-w-[160px] truncate">{adminLabel || 'Quản trị'}</span>
                 <LogOut className="w-3.5 h-3.5 shrink-0 ml-1 text-[#15803D]" />
               </button>
             ) : (

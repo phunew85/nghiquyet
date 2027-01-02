@@ -14,16 +14,22 @@ import {
 } from 'firebase/firestore';
 import { gradeAnswers, QUESTIONS } from '../data/questions';
 import {
+  AdminAccount,
+  AdminSession,
   Classification,
   Contest,
   ContestSection,
   DEFAULT_CONTEST_ID,
   DEFAULT_REPORT_SETTINGS,
+  DEFAULT_SCHOOL_ID,
   EvaluationSubmission,
   FormTemplateType,
+  PartyBranchConfig,
+  PartySchoolUnit,
   ReflectionQuality,
   ReportSettings,
 } from '../types';
+import { hashAdminPassword, verifyAdminPassword } from './crypto';
 import { countContestQuestions, gradeCustomContestAnswers, safeParseSections } from './contests';
 import { db } from './firebase';
 import { handleFirestoreError, OperationType } from './firestoreErrors';
@@ -111,17 +117,23 @@ function getSubmissionRecencyMs(sub: EvaluationSubmission): number {
 
 export async function findExistingSubmissionByName(
   fullName: string,
-  contestId: string
+  contestId: string,
+  schoolId?: string
 ): Promise<EvaluationSubmission | null> {
   const targetName = normalizeVietnameseName(fullName);
   if (!targetName) return null;
   const targetContest = (contestId || DEFAULT_CONTEST_ID).trim() || DEFAULT_CONTEST_ID;
+  const targetSchool = (schoolId || '').trim() || DEFAULT_SCHOOL_ID;
   const all = await fetchAllSubmissionsAdmin();
-  const matches = all.filter(
-    (s) =>
+  const matches = all.filter((s) => {
+    const subContest = (s.contestId || DEFAULT_CONTEST_ID).trim() || DEFAULT_CONTEST_ID;
+    const subSchool = (s.schoolId || '').trim() || DEFAULT_SCHOOL_ID;
+    return (
       normalizeVietnameseName(s.fullName) === targetName &&
-      ((s.contestId || DEFAULT_CONTEST_ID).trim() || DEFAULT_CONTEST_ID) === targetContest
-  );
+      subContest === targetContest &&
+      subSchool === targetSchool
+    );
+  });
   if (matches.length === 0) return null;
   matches.sort((a, b) => {
     const diff = getSubmissionRecencyMs(b) - getSubmissionRecencyMs(a);
@@ -244,6 +256,10 @@ export interface OnlineSubmissionInput {
   startedAtMs?: number;
   customAnswers?: Record<string, string>;
   contestSections?: ContestSection[];
+  // Multi-school & multi-branch optional metadata
+  schoolId?: string;
+  schoolName?: string;
+  branchId?: string;
 }
 
 export async function savePublicSubmission(
@@ -358,6 +374,9 @@ export async function savePublicSubmission(
     customAnswers: cleanCustomAnswers,
     autoScore: clampNum(autoScore, 0, 1000),
     maxAutoScore: clampNum(maxAutoScore, 0, 1000),
+    schoolId: clampStr(input.schoolId || DEFAULT_SCHOOL_ID, 128) || DEFAULT_SCHOOL_ID,
+    schoolName: clampStr(input.schoolName || '', 200),
+    branchId: clampStr(input.branchId || '', 128),
     updatedAt: serverTimestamp(),
   };
 
@@ -393,6 +412,9 @@ export async function savePublicSubmission(
     customAnswers: cleanCustomAnswers,
     autoScore: clampNum(autoScore, 0, 1000),
     maxAutoScore: clampNum(maxAutoScore, 0, 1000),
+    schoolId: clampStr(input.schoolId || DEFAULT_SCHOOL_ID, 128) || DEFAULT_SCHOOL_ID,
+    schoolName: clampStr(input.schoolName || '', 200),
+    branchId: clampStr(input.branchId || '', 128),
     status: 'submitted',
     isGraded: false,
     scoreStudy: 0,
@@ -589,6 +611,9 @@ export async function createPaperSubmission(
       customAnswers: {},
       autoScore: graded.totalCorrect,
       maxAutoScore: QUESTIONS.length,
+      schoolId: clampStr(input.schoolId || DEFAULT_SCHOOL_ID, 128) || DEFAULT_SCHOOL_ID,
+      schoolName: clampStr(input.schoolName || '', 200),
+      branchId: clampStr(input.branchId || '', 128),
       status: 'submitted',
       isGraded: false,
       scoreStudy: 0,
@@ -812,4 +837,313 @@ export async function deleteContest(contestId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+/* ==================== MULTI-SCHOOL (ĐẢNG BỘ) & BRANCH (CHI BỘ) ==================== */
+
+export async function fetchAllSchools(): Promise<PartySchoolUnit[]> {
+  const path = 'schools';
+  try {
+    const activeQ = query(collection(db, path), where('isActive', '==', true), limit(100));
+    const inactiveQ = query(collection(db, path), where('isActive', '==', false), limit(100));
+    const [aSnap, iSnap] = await Promise.all([getDocs(activeQ), getDocs(inactiveQ)]);
+    const list: PartySchoolUnit[] = [];
+    for (const d of [...aSnap.docs, ...iSnap.docs]) {
+      list.push({
+        id: d.id,
+        ...(d.data() as Omit<PartySchoolUnit, 'id'>),
+      });
+    }
+    return list.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  } catch (error) {
+    console.warn('Could not load schools:', error);
+    return [];
+  }
+}
+
+export async function saveSchool(
+  school: Omit<PartySchoolUnit, 'createdAt' | 'updatedAt'>,
+  isExisting: boolean
+): Promise<string> {
+  const id =
+    school.id && /^[a-zA-Z0-9_-]{1,128}$/.test(school.id)
+      ? school.id
+      : generateSubmissionId('sch');
+  const path = `schools/${id}`;
+  const payload = {
+    code: clampStr(school.code, 64),
+    name: clampStr(school.name || 'Đảng bộ trường mới', 200),
+    higherCommitteeName: clampStr(school.higherCommitteeName, 180),
+    reportHeaderTitle: clampStr(school.reportHeaderTitle || 'ĐẢNG ỦY', 120),
+    provinceLocation: clampStr(school.provinceLocation, 120),
+    reportPlace: clampStr(school.reportPlace, 60),
+    reportNumber: clampStr(school.reportNumber, 60),
+    reportDay: clampStr(school.reportDay, 10),
+    reportMonth: clampStr(school.reportMonth, 10),
+    reportYear: clampStr(school.reportYear, 10),
+    dispatchRef: clampStr(school.dispatchRef, 400),
+    planRef1: clampStr(school.planRef1, 500),
+    planRef2: clampStr(school.planRef2, 500),
+    studyBatchLabel: clampStr(school.studyBatchLabel, 120),
+    totalMembers: clampNum(Number(school.totalMembers) || 0, 0, 10000),
+    exemptMembers: clampNum(Number(school.exemptMembers) || 0, 0, 10000),
+    secretaryName: clampStr(school.secretaryName, 120),
+    reportAuthorLabel: clampStr(school.reportAuthorLabel, 200),
+    recipients: (school.recipients ?? '').slice(0, 400),
+    propagandaSummary: (school.propagandaSummary ?? '').slice(0, 2000),
+    achievements: (school.achievements ?? '').slice(0, 3000),
+    limitations: (school.limitations ?? '').slice(0, 3000),
+    recommendations: (school.recommendations ?? '').slice(0, 2000),
+    isActive: school.isActive !== false,
+    updatedAt: serverTimestamp(),
+  };
+
+  let shouldUpdate = isExisting;
+  if (shouldUpdate) {
+    try {
+      const snap = await getDoc(doc(db, 'schools', id));
+      if (!snap.exists()) shouldUpdate = false;
+    } catch {
+      // keep shouldUpdate
+    }
+  }
+
+  try {
+    if (shouldUpdate) {
+      await updateDoc(doc(db, 'schools', id), payload);
+    } else {
+      await setDoc(doc(db, 'schools', id), {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, shouldUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteSchool(schoolId: string): Promise<void> {
+  if (!schoolId || schoolId === DEFAULT_SCHOOL_ID) return;
+  const path = `schools/${schoolId}`;
+  try {
+    await deleteDoc(doc(db, 'schools', schoolId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchAllBranches(): Promise<PartyBranchConfig[]> {
+  const path = 'branches';
+  try {
+    const activeQ = query(collection(db, path), where('isActive', '==', true), limit(300));
+    const inactiveQ = query(collection(db, path), where('isActive', '==', false), limit(200));
+    const [aSnap, iSnap] = await Promise.all([getDocs(activeQ), getDocs(inactiveQ)]);
+    const list: PartyBranchConfig[] = [];
+    for (const d of [...aSnap.docs, ...iSnap.docs]) {
+      list.push({
+        id: d.id,
+        ...(d.data() as Omit<PartyBranchConfig, 'id'>),
+      });
+    }
+    return list.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  } catch (error) {
+    console.warn('Could not load branches:', error);
+    return [];
+  }
+}
+
+export async function saveBranch(
+  branch: Omit<PartyBranchConfig, 'createdAt' | 'updatedAt'>,
+  isExisting: boolean
+): Promise<string> {
+  const id =
+    branch.id && /^[a-zA-Z0-9_-]{1,128}$/.test(branch.id)
+      ? branch.id
+      : generateSubmissionId('br');
+  const path = `branches/${id}`;
+  const payload = {
+    schoolId: clampStr(branch.schoolId || DEFAULT_SCHOOL_ID, 128) || DEFAULT_SCHOOL_ID,
+    name: clampStr(branch.name || 'Chi bộ mới', 120),
+    reportNumber: clampStr(branch.reportNumber, 60),
+    reportDay: clampStr(branch.reportDay, 10),
+    reportMonth: clampStr(branch.reportMonth, 10),
+    reportYear: clampStr(branch.reportYear, 10),
+    totalMembers: clampNum(Number(branch.totalMembers) || 0, 0, 5000),
+    exemptMembers: clampNum(Number(branch.exemptMembers) || 0, 0, 5000),
+    secretaryName: clampStr(branch.secretaryName, 120),
+    reportAuthorLabel: clampStr(branch.reportAuthorLabel, 200),
+    recipients: (branch.recipients ?? '').slice(0, 400),
+    propagandaSummary: (branch.propagandaSummary ?? '').slice(0, 2000),
+    achievements: (branch.achievements ?? '').slice(0, 3000),
+    limitations: (branch.limitations ?? '').slice(0, 3000),
+    recommendations: (branch.recommendations ?? '').slice(0, 2000),
+    isActive: branch.isActive !== false,
+    updatedAt: serverTimestamp(),
+  };
+
+  let shouldUpdate = isExisting;
+  if (shouldUpdate) {
+    try {
+      const snap = await getDoc(doc(db, 'branches', id));
+      if (!snap.exists()) shouldUpdate = false;
+    } catch {
+      // keep shouldUpdate
+    }
+  }
+
+  try {
+    if (shouldUpdate) {
+      const { schoolId: _ignore, ...updateOnly } = payload;
+      void _ignore;
+      await updateDoc(doc(db, 'branches', id), updateOnly);
+    } else {
+      await setDoc(doc(db, 'branches', id), {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, shouldUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteBranch(branchId: string): Promise<void> {
+  if (!branchId) return;
+  const path = `branches/${branchId}`;
+  try {
+    await deleteDoc(doc(db, 'branches', branchId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+/* ==================== MULTI-ROLE ADMIN ACCOUNTS ==================== */
+
+export function normalizeAdminUsername(username: string): string {
+  return (username || '').trim().toLowerCase();
+}
+
+export async function fetchAllAdminAccounts(): Promise<AdminAccount[]> {
+  const path = 'adminAccounts';
+  try {
+    const q1 = query(collection(db, path), where('role', '==', 'school_admin'), limit(200));
+    const q2 = query(collection(db, path), where('role', '==', 'branch_admin'), limit(300));
+    const [s1, s2] = await Promise.all([getDocs(q1), getDocs(q2)]);
+    const list: AdminAccount[] = [];
+    for (const d of [...s1.docs, ...s2.docs]) {
+      list.push({
+        id: d.id,
+        ...(d.data() as Omit<AdminAccount, 'id'>),
+      });
+    }
+    return list.sort((a, b) => a.username.localeCompare(b.username, 'vi'));
+  } catch (error) {
+    console.warn('Could not load adminAccounts:', error);
+    return [];
+  }
+}
+
+export async function saveAdminAccount(
+  account: Omit<AdminAccount, 'createdAt' | 'updatedAt' | 'passwordHash'> & {
+    newPassword?: string;
+    existingPasswordHash?: string;
+  },
+  isExisting: boolean
+): Promise<string> {
+  const safeUsername = normalizeAdminUsername(account.username);
+  if (!/^[a-z0-9._-]{3,40}$/.test(safeUsername)) {
+    throw new Error('INVALID_USERNAME');
+  }
+  const passwordHash = account.newPassword?.trim()
+    ? await hashAdminPassword(account.newPassword.trim())
+    : account.existingPasswordHash || '';
+  if (passwordHash.length !== 64) {
+    throw new Error('INVALID_PASSWORD');
+  }
+
+  const id =
+    account.id && /^[a-zA-Z0-9_-]{1,128}$/.test(account.id)
+      ? account.id
+      : generateSubmissionId('acc');
+  const path = `adminAccounts/${id}`;
+
+  const payload = {
+    username: safeUsername,
+    displayName: clampStr(account.displayName || safeUsername, 120),
+    role: account.role === 'school_admin' ? 'school_admin' : 'branch_admin',
+    schoolId: clampStr(account.schoolId || DEFAULT_SCHOOL_ID, 128) || DEFAULT_SCHOOL_ID,
+    branchId: account.role === 'branch_admin' ? clampStr(account.branchId, 128) : '',
+    passwordHash,
+    isActive: account.isActive !== false,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (isExisting) {
+      const { username: _u, ...updateFields } = payload;
+      void _u;
+      await updateDoc(doc(db, 'adminAccounts', id), updateFields);
+    } else {
+      await setDoc(doc(db, 'adminAccounts', id), {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteAdminAccount(accountId: string): Promise<void> {
+  if (!accountId) return;
+  const path = `adminAccounts/${accountId}`;
+  try {
+    await deleteDoc(doc(db, 'adminAccounts', accountId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function verifyScopedAdminLogin(
+  usernameInput: string,
+  passwordInput: string,
+  storedMasterHash?: string
+): Promise<AdminSession | null> {
+  const username = normalizeAdminUsername(usernameInput);
+  const password = (passwordInput || '').trim();
+  if (!password) return null;
+
+  // Empty username or "admin" verifies against master system password
+  if (!username || username === 'admin') {
+    const ok = await verifyAdminPassword(password, storedMasterHash);
+    if (!ok) return null;
+    return {
+      accountId: 'master_admin',
+      username: 'admin',
+      displayName: 'Quản trị hệ thống',
+      role: 'super_admin',
+      schoolId: '',
+      branchId: '',
+      isMaster: true,
+    };
+  }
+
+  const accounts = await fetchAllAdminAccounts();
+  const matched = accounts.find((a) => normalizeAdminUsername(a.username) === username);
+  if (!matched || !matched.isActive) return null;
+  const inputHash = await hashAdminPassword(password);
+  if (inputHash !== matched.passwordHash) return null;
+
+  return {
+    accountId: matched.id,
+    username: matched.username,
+    displayName: matched.displayName,
+    role: matched.role,
+    schoolId: matched.schoolId,
+    branchId: matched.role === 'branch_admin' ? matched.branchId : '',
+    isMaster: false,
+  };
 }

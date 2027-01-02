@@ -1,15 +1,17 @@
-import { Eye, EyeOff, Lock, X } from 'lucide-react';
+import { Eye, EyeOff, Lock, User, X } from 'lucide-react';
 import { useState } from 'react';
-import { verifyAdminPassword } from '../lib/crypto';
+import { verifyScopedAdminLogin } from '../lib/firestoreService';
+import { AdminSession } from '../types';
 import { PartyFlag } from './PartyEmblem';
 
 interface AdminPasswordModalProps {
   storedHash?: string;
-  onSuccess: () => void;
+  onSuccess: (session: AdminSession) => void;
   onClose: () => void;
 }
 
 export function AdminPasswordModal({ storedHash, onSuccess, onClose }: AdminPasswordModalProps) {
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -18,18 +20,22 @@ export function AdminPasswordModal({ storedHash, onSuccess, onClose }: AdminPass
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!password.trim()) {
-      setError('Vui lòng nhập mật khẩu quản trị.');
+      setError('Vui lòng nhập mật khẩu đăng nhập.');
       return;
     }
     setChecking(true);
     setError(null);
     try {
-      const ok = await verifyAdminPassword(password.trim(), storedHash);
-      if (ok) {
-        onSuccess();
+      const session = await verifyScopedAdminLogin(username, password, storedHash);
+      if (session) {
+        onSuccess(session);
       } else {
-        setError('Mật khẩu quản trị không chính xác. Vui lòng thử lại.');
+        setError(
+          'Tên đăng nhập hoặc mật khẩu không chính xác, hoặc tài khoản đã tạm khóa.'
+        );
       }
+    } catch {
+      setError('Không thể xác thực tài khoản do lỗi kết nối. Vui lòng thử lại.');
     } finally {
       setChecking(false);
     }
@@ -42,9 +48,9 @@ export function AdminPasswordModal({ storedHash, onSuccess, onClose }: AdminPass
           <div className="flex items-center gap-3">
             <PartyFlag className="w-10 h-7 shrink-0" />
             <div className="text-white">
-              <div className="text-sm font-bold leading-tight">Xác thực Quản trị viên</div>
+              <div className="text-sm font-bold leading-tight">Đăng nhập Quản trị Cấp ủy</div>
               <div className="text-[11px] text-[#FDE68A]">
-                Dành cho Cấp ủy chấm điểm, thống kê & in ấn
+                Bí thư Đảng ủy trường · Bí thư Chi bộ · Quản trị hệ thống
               </div>
             </div>
           </div>
@@ -59,22 +65,40 @@ export function AdminPasswordModal({ storedHash, onSuccess, onClose }: AdminPass
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <p className="text-xs text-[#57534E] leading-relaxed">
-            Đảng viên làm bài thi không cần đăng nhập. Mục chấm điểm, thống kê báo cáo, cấu hình
-            đơn vị và in biểu mẫu yêu cầu mật khẩu quản trị viên.
+            Nhập <strong>tên đăng nhập</strong> và <strong>mật khẩu</strong> được cấp cho Bí thư
+            Đảng ủy trường hoặc Bí thư Chi bộ. Để trống tên đăng nhập (hoặc nhập{' '}
+            <code className="px-1 py-0.5 bg-[#F5F2ED] rounded text-[#8F1519]">admin</code>) nếu đăng
+            nhập bằng mật khẩu quản trị tổng.
           </p>
 
           <div>
             <label className="block text-sm font-medium text-[#1C1917] mb-1.5">
-              Mật khẩu quản trị
+              Tên đăng nhập
+            </label>
+            <div className="relative">
+              <User className="w-4 h-4 text-[#78716C] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                autoFocus
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="vd: bithu.nguyenkhuyen hoặc cb1.nk (trống = admin)"
+                className="w-full pl-9 pr-3 py-2.5 text-sm border border-[#D6D0C6] rounded-md focus:outline-none focus:ring-2 focus:ring-[#8F1519]/25 focus:border-[#8F1519]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-[#1C1917] mb-1.5">
+              Mật khẩu
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-[#78716C] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type={showPwd ? 'text' : 'password'}
-                autoFocus
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Nhập mật khẩu quản trị viên"
+                placeholder="Nhập mật khẩu"
                 className="w-full pl-9 pr-10 py-2.5 text-sm border border-[#D6D0C6] rounded-md focus:outline-none focus:ring-2 focus:ring-[#8F1519]/25 focus:border-[#8F1519]"
               />
               <button
@@ -107,7 +131,7 @@ export function AdminPasswordModal({ storedHash, onSuccess, onClose }: AdminPass
               disabled={checking}
               className="px-5 py-2 text-sm font-semibold text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer disabled:opacity-60"
             >
-              {checking ? 'Đang kiểm tra...' : 'Mở khóa quản trị'}
+              {checking ? 'Đang kiểm tra...' : 'Đăng nhập quản trị'}
             </button>
           </div>
         </form>

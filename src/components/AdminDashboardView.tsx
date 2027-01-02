@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  KeyRound,
   Lock,
   Plus,
   Printer,
@@ -24,13 +23,19 @@ import {
   QUESTIONS,
   TOTAL_QUESTIONS,
 } from '../data/questions';
-import { hashAdminPassword } from '../lib/crypto';
 import { flattenContestQuestions, QUESTION_TYPE_LABELS } from '../lib/contests';
 import {
   describeSubmissionSaveError,
   GradeUpdateInput,
   OnlineSubmissionInput,
 } from '../lib/firestoreService';
+import {
+  buildDefaultSchoolFromSettings,
+  buildEffectiveReportSettings,
+  getAdminRoleLabel,
+  submissionMatchesBranch,
+  submissionMatchesSchool,
+} from '../lib/orgUtils';
 import {
   aggregateReportData,
   computeClassification,
@@ -43,27 +48,58 @@ import {
 } from '../lib/stats';
 import { exportEvaluationFormDocx } from '../lib/wordExport';
 import {
+  AdminAccount,
+  AdminSession,
   Contest,
+  DEFAULT_SCHOOL_ID,
   EvaluationSubmission,
-  parseBranchList,
+  PartyBranchConfig,
+  PartySchoolUnit,
   ReflectionQuality,
   ReportSettings,
 } from '../types';
 
+import { AdminAccountsPanel } from './AdminAccountsPanel';
 import { Analytics3DView } from './Analytics3DView';
 import { ContestManagerPanel } from './ContestManagerPanel';
+import { OrgManagementPanel } from './OrgManagementPanel';
 
-type AdminTab = 'list' | 'contests' | 'analytics' | 'stats' | 'settings' | 'security';
+type AdminTab = 'list' | 'contests' | 'org' | 'analytics' | 'stats' | 'settings' | 'security';
 
 interface AdminDashboardViewProps {
+  adminSession: AdminSession;
   submissions: EvaluationSubmission[];
   settings: ReportSettings;
+  schools: PartySchoolUnit[];
+  branches: PartyBranchConfig[];
+  persistedSchoolIds: Set<string>;
+  persistedBranchIds: Set<string>;
+  adminAccounts: AdminAccount[];
   contests: Contest[];
   activeContestId: string;
   onSaveContest: (contest: Omit<Contest, 'createdAt' | 'updatedAt'>, isExisting: boolean) => Promise<void>;
   onDeleteContest: (contestId: string) => Promise<void>;
   onSetActiveContest: (contestId: string) => Promise<void>;
   onToggleContestOpen: (contest: Contest) => Promise<void>;
+  onSaveSchool: (
+    school: Omit<PartySchoolUnit, 'createdAt' | 'updatedAt'>,
+    isExisting: boolean
+  ) => Promise<string>;
+  onDeleteSchool: (schoolId: string) => Promise<void>;
+  onSaveBranch: (
+    branch: Omit<PartyBranchConfig, 'createdAt' | 'updatedAt'>,
+    isExisting: boolean
+  ) => Promise<string>;
+  onDeleteBranch: (branchId: string) => Promise<void>;
+  onSaveAdminAccount: (
+    account: Omit<AdminAccount, 'createdAt' | 'updatedAt' | 'passwordHash'> & {
+      newPassword?: string;
+      existingPasswordHash?: string;
+    },
+    isExisting: boolean
+  ) => Promise<void>;
+  onDeleteAdminAccount: (accountId: string) => Promise<void>;
+  onChangeMasterPassword: (newPwd: string) => Promise<void>;
   onSaveGrade: (submissionId: string, grade: GradeUpdateInput) => Promise<void>;
   onReturnSubmission: (
     submissionId: string,
@@ -74,19 +110,32 @@ interface AdminDashboardViewProps {
   onDeleteSubmission: (submissionId: string) => Promise<void>;
   onSaveSettings: (settings: ReportSettings) => Promise<void>;
   onPrintSubmission: (submissionId: string) => void;
-  onGoPrintReport: () => void;
-  onGoPrintRoster: () => void;
+  onGoPrintReport: (schoolId?: string, branchId?: string) => void;
+  onGoPrintRoster: (schoolId?: string, branchId?: string) => void;
 }
 
 export function AdminDashboardView({
+  adminSession,
   submissions,
   settings,
+  schools,
+  branches,
+  persistedSchoolIds,
+  persistedBranchIds,
+  adminAccounts,
   contests,
   activeContestId,
   onSaveContest,
   onDeleteContest,
   onSetActiveContest,
   onToggleContestOpen,
+  onSaveSchool,
+  onDeleteSchool,
+  onSaveBranch,
+  onDeleteBranch,
+  onSaveAdminAccount,
+  onDeleteAdminAccount,
+  onChangeMasterPassword,
   onSaveGrade,
   onReturnSubmission,
   onCreatePaper,
@@ -96,9 +145,30 @@ export function AdminDashboardView({
   onGoPrintReport,
   onGoPrintRoster,
 }: AdminDashboardViewProps) {
+  const isSuper = adminSession.role === 'super_admin';
+  const isSchoolAdmin = adminSession.role === 'school_admin';
+  const isBranchAdmin = adminSession.role === 'branch_admin';
+
+  const fallbackSchool = useMemo(
+    () => buildDefaultSchoolFromSettings(settings),
+    [settings]
+  );
+  const allSchools = schools.length > 0 ? schools : [fallbackSchool];
+  const allowedSchools = useMemo(
+    () => (isSuper ? allSchools : allSchools.filter((s) => s.id === adminSession.schoolId)),
+    [allSchools, isSuper, adminSession.schoolId]
+  );
+
   const [tab, setTab] = useState<AdminTab>('list');
   const [searchText, setSearchText] = useState('');
-  const [branchFilter, setBranchFilter] = useState<string>('__all__');
+  const [schoolFilter, setSchoolFilter] = useState<string>(() =>
+    !isSuper && adminSession.schoolId
+      ? adminSession.schoolId
+      : allowedSchools[0]?.id || DEFAULT_SCHOOL_ID
+  );
+  const [branchFilter, setBranchFilter] = useState<string>(() =>
+    isBranchAdmin && adminSession.branchId ? adminSession.branchId : '__all__'
+  );
   const [contestFilter, setContestFilter] = useState<string>('__all__');
   const [filterMode, setFilterMode] = useState<
     'all' | 'pending' | 'returned' | 'confirmed' | 'paper'
@@ -118,11 +188,22 @@ export function AdminDashboardView({
     setSettingsDraft(settings);
   }, [settings]);
 
-  // Change password state
-  const [newPwd, setNewPwd] = useState('');
-  const [confirmPwd, setConfirmPwd] = useState('');
-  const [pwdError, setPwdError] = useState<string | null>(null);
-  const [savingPwd, setSavingPwd] = useState(false);
+  useEffect(() => {
+    if (!isSuper && adminSession.schoolId) {
+      setSchoolFilter(adminSession.schoolId);
+    } else if (
+      allowedSchools.length > 0 &&
+      !allowedSchools.some((s) => s.id === schoolFilter)
+    ) {
+      setSchoolFilter(allowedSchools[0].id);
+    }
+  }, [isSuper, adminSession.schoolId, allowedSchools, schoolFilter]);
+
+  useEffect(() => {
+    if (isBranchAdmin && adminSession.branchId) {
+      setBranchFilter(adminSession.branchId);
+    }
+  }, [isBranchAdmin, adminSession.branchId]);
 
   const showToast = (msg: string) => {
     setErrorNotice(null);
@@ -142,29 +223,72 @@ export function AdminDashboardView({
     return map;
   }, [contests]);
 
-  const branchOptions = useMemo(() => {
-    const set = new Set<string>(parseBranchList(settings));
-    for (const s of submissions) {
-      if (s.partyCell?.trim()) set.add(s.partyCell.trim());
+  const activeSchool = useMemo(
+    () =>
+      allowedSchools.find((s) => s.id === schoolFilter) ||
+      allowedSchools[0] ||
+      fallbackSchool,
+    [allowedSchools, schoolFilter, fallbackSchool]
+  );
+
+  const schoolBranches = useMemo(
+    () => branches.filter((b) => b.schoolId === activeSchool.id),
+    [branches, activeSchool.id]
+  );
+
+  const allowedBranches = useMemo(
+    () =>
+      isBranchAdmin
+        ? schoolBranches.filter((b) => b.id === adminSession.branchId)
+        : schoolBranches,
+    [schoolBranches, isBranchAdmin, adminSession.branchId]
+  );
+
+  const activeBranch = useMemo<PartyBranchConfig | null>(() => {
+    if (isBranchAdmin) {
+      return allowedBranches[0] || null;
     }
-    return Array.from(set);
-  }, [settings, submissions]);
+    if (branchFilter === '__all__') return null;
+    return (
+      schoolBranches.find(
+        (b) =>
+          b.id === branchFilter ||
+          b.name.trim().toLowerCase() === branchFilter.trim().toLowerCase()
+      ) || null
+    );
+  }, [isBranchAdmin, allowedBranches, branchFilter, schoolBranches]);
+
+  const effectiveSettings = useMemo<ReportSettings>(
+    () =>
+      buildEffectiveReportSettings(
+        settings,
+        activeSchool,
+        activeBranch,
+        schoolBranches
+      ),
+    [settings, activeSchool, activeBranch, schoolBranches]
+  );
+
+  const schoolScopedSubmissions = useMemo(
+    () => submissions.filter((s) => submissionMatchesSchool(s, activeSchool.id)),
+    [submissions, activeSchool.id]
+  );
 
   const branchScopedSubmissions = useMemo(() => {
-    return submissions.filter((s) => {
-      const okBranch =
-        branchFilter === '__all__' ||
-        (s.partyCell || '').trim().toLowerCase() === branchFilter.toLowerCase();
+    return schoolScopedSubmissions.filter((s) => {
+      const okBranch = activeBranch
+        ? submissionMatchesBranch(s, activeBranch, activeSchool.id)
+        : true;
       const okContest =
         contestFilter === '__all__' ||
         (s.contestId || 'default_party_36') === contestFilter;
       return okBranch && okContest;
     });
-  }, [submissions, branchFilter, contestFilter]);
+  }, [schoolScopedSubmissions, activeBranch, activeSchool.id, contestFilter]);
 
   const scopedReport = useMemo(
-    () => aggregateReportData(branchScopedSubmissions, settings),
-    [branchScopedSubmissions, settings]
+    () => aggregateReportData(branchScopedSubmissions, effectiveSettings),
+    [branchScopedSubmissions, effectiveSettings]
   );
 
   const filtered = useMemo(() => {
@@ -246,32 +370,6 @@ export function AdminDashboardView({
     }
   };
 
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwdError(null);
-    if (newPwd.trim().length < 6) {
-      setPwdError('Mật khẩu mới phải có ít nhất 6 ký tự.');
-      return;
-    }
-    if (newPwd !== confirmPwd) {
-      setPwdError('Xác nhận mật khẩu không khớp.');
-      return;
-    }
-    setSavingPwd(true);
-    try {
-      const nextHash = await hashAdminPassword(newPwd.trim());
-      await onSaveSettings({ ...settings, adminPasswordHash: nextHash });
-      setNewPwd('');
-      setConfirmPwd('');
-      showToast('Đã cập nhật mật khẩu quản trị viên mới.');
-    } catch (err) {
-      console.error('Change password failed:', err);
-      setPwdError('Không thể cập nhật mật khẩu lên hệ thống. Vui lòng thử lại.');
-    } finally {
-      setSavingPwd(false);
-    }
-  };
-
   const evaluatedPct =
     scopedReport.eligibleMembers > 0
       ? Math.min(100, (scopedReport.evaluatedCount / scopedReport.eligibleMembers) * 100)
@@ -288,25 +386,54 @@ export function AdminDashboardView({
         <div className="h-[3px] bg-gradient-to-r from-[#8F1519] via-[#D4AF37] to-[#8F1519]" />
         <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="text-xs text-[#57534E] mb-1">
-              <span className="font-medium text-[#1C1917]">{settings.branchName}</span> ·{' '}
-              {settings.parentCommitteeName}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#57534E] mb-1">
+              <span className="font-semibold text-[#8F1519]">
+                {getAdminRoleLabel(adminSession.role)}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-medium text-[#1C1917]">
+                {activeBranch ? activeBranch.name : activeSchool.reportHeaderTitle || 'ĐẢNG ỦY'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{activeSchool.name}</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-bold text-[#2C0B0D] tracking-[-0.01em]">
-              Quản trị: Chấm điểm, Thống kê 3D/4D & Điều hành đợt thi
+              {isBranchAdmin
+                ? `Quản trị ${activeBranch?.name || 'Chi bộ'}: Chấm điểm & Báo cáo`
+                : isSchoolAdmin
+                  ? 'Quản trị Đảng bộ trường: Chấm điểm, Chi bộ & Báo cáo'
+                  : 'Quản trị hệ thống: Đa trường, Đa Chi bộ & Điều hành đợt thi'}
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {branchOptions.length > 1 && (
+            {isSuper && allowedSchools.length > 1 && (
               <select
-                value={branchFilter}
+                value={activeSchool.id}
+                onChange={(e) => {
+                  setSchoolFilter(e.target.value);
+                  setBranchFilter('__all__');
+                }}
+                className="px-3 py-2 text-xs border border-[#D6D0C6] rounded-lg bg-white text-[#1C1917] max-w-[230px]"
+              >
+                {allowedSchools.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!isBranchAdmin && schoolBranches.length > 0 && (
+              <select
+                value={activeBranch?.id || '__all__'}
                 onChange={(e) => setBranchFilter(e.target.value)}
                 className="px-3 py-2 text-xs border border-[#D6D0C6] rounded-lg bg-white text-[#1C1917]"
               >
-                <option value="__all__">Tất cả chi bộ ({submissions.length})</option>
-                {branchOptions.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
+                <option value="__all__">
+                  Toàn Đảng bộ ({schoolScopedSubmissions.length})
+                </option>
+                {schoolBranches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
                   </option>
                 ))}
               </select>
@@ -321,7 +448,7 @@ export function AdminDashboardView({
             </button>
             <button
               type="button"
-              onClick={onGoPrintRoster}
+              onClick={() => onGoPrintRoster(activeSchool.id, activeBranch?.id || '__all__')}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#8F1519] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] rounded-lg cursor-pointer whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -329,7 +456,7 @@ export function AdminDashboardView({
             </button>
             <button
               type="button"
-              onClick={onGoPrintReport}
+              onClick={() => onGoPrintReport(activeSchool.id, activeBranch?.id || '__all__')}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-lg cursor-pointer whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -338,7 +465,8 @@ export function AdminDashboardView({
           </div>
         </div>
 
-        {/* Exam Portal Open / Lock Control Bar */}
+        {/* Exam Portal Open / Lock Control Bar (Super Admin only) */}
+        {isSuper && (
         <div
           className={`px-5 sm:px-6 py-3.5 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
             isExamOpen
@@ -411,6 +539,7 @@ export function AdminDashboardView({
             </button>
           </div>
         </div>
+        )}
       </section>
 
       {notice && (
@@ -525,20 +654,37 @@ export function AdminDashboardView({
       {/* Sub-navigation tabs */}
       <div className="flex items-center gap-1 p-1 bg-[#EFECE6] border border-[#E5E0D8] rounded-xl w-fit overflow-x-auto max-w-full">
         {(
-          [
-            { id: 'list', label: 'Danh sách & Chấm điểm' },
-            { id: 'contests', label: `Cuộc thi & Đề thi (${contests.length})` },
-            { id: 'analytics', label: 'Biểu đồ 3D / 4D', icon: true },
-            { id: 'stats', label: 'Bảng thống kê 36 câu' },
-            { id: 'settings', label: 'Cấu hình đợt thi & Đơn vị' },
-            { id: 'security', label: 'Mật khẩu quản trị' },
-          ] as { id: AdminTab; label: string; icon?: boolean }[]
+          isSuper
+            ? [
+                { id: 'list', label: 'Danh sách & Chấm điểm' },
+                { id: 'org', label: 'Đảng bộ & Chi bộ' },
+                { id: 'contests', label: `Cuộc thi & Đề thi (${contests.length})` },
+                { id: 'analytics', label: 'Biểu đồ 3D / 4D', icon: true },
+                { id: 'stats', label: 'Bảng thống kê 36 câu' },
+                { id: 'settings', label: 'Cấu hình đợt thi & Hạn cuối' },
+                { id: 'security', label: 'Tài khoản & Mật khẩu' },
+              ]
+            : isSchoolAdmin
+              ? [
+                  { id: 'list', label: 'Danh sách & Chấm điểm' },
+                  { id: 'org', label: 'Đảng bộ & Chi bộ' },
+                  { id: 'analytics', label: 'Biểu đồ 3D / 4D', icon: true },
+                  { id: 'stats', label: 'Bảng thống kê 36 câu' },
+                  { id: 'security', label: 'Tài khoản Bí thư & MK' },
+                ]
+              : [
+                  { id: 'list', label: 'Danh sách & Chấm điểm' },
+                  { id: 'org', label: 'Cấu hình Chi bộ' },
+                  { id: 'analytics', label: 'Biểu đồ 3D / 4D', icon: true },
+                  { id: 'stats', label: 'Bảng thống kê 36 câu' },
+                  { id: 'security', label: 'Đổi mật khẩu' },
+                ]
         ).map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => {
-              setTab(t.id);
+              setTab(t.id as AdminTab);
               if (t.id === 'settings') setSettingsDraft(settings);
             }}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -553,7 +699,7 @@ export function AdminDashboardView({
         ))}
       </div>
 
-      {contests.length > 1 && (
+      {contests.length > 1 && tab === 'list' && (
         <div className="flex items-center gap-2 text-xs">
           <span className="text-[#57534E]">Lọc theo cuộc thi:</span>
           <select
@@ -561,7 +707,7 @@ export function AdminDashboardView({
             onChange={(e) => setContestFilter(e.target.value)}
             className="px-3 py-1.5 border border-[#D6D0C6] rounded-lg bg-white text-[#1C1917]"
           >
-            <option value="__all__">Tất cả cuộc thi ({submissions.length})</option>
+            <option value="__all__">Tất cả cuộc thi ({schoolScopedSubmissions.length})</option>
             {contests.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.title}
@@ -571,8 +717,25 @@ export function AdminDashboardView({
         </div>
       )}
 
+      {/* TAB: MULTI-SCHOOL & BRANCH CONFIGURATION */}
+      {tab === 'org' && (
+        <OrgManagementPanel
+          adminSession={adminSession}
+          schools={allSchools}
+          branches={branches}
+          persistedSchoolIds={persistedSchoolIds}
+          persistedBranchIds={persistedBranchIds}
+          onSaveSchool={onSaveSchool}
+          onDeleteSchool={onDeleteSchool}
+          onSaveBranch={onSaveBranch}
+          onDeleteBranch={onDeleteBranch}
+          onNotify={showToast}
+          onError={showErrorToast}
+        />
+      )}
+
       {/* TAB: MULTI-CONTEST MANAGER */}
-      {tab === 'contests' && (
+      {tab === 'contests' && isSuper && (
         <ContestManagerPanel
           contests={contests}
           activeContestId={activeContestId}
@@ -585,7 +748,7 @@ export function AdminDashboardView({
 
       {/* TAB: INTERACTIVE 3D / 4D ANALYTICS */}
       {tab === 'analytics' && (
-        <Analytics3DView submissions={branchScopedSubmissions} settings={settings} />
+        <Analytics3DView submissions={branchScopedSubmissions} settings={effectiveSettings} />
       )}
 
       {/* TAB 1: SUBMISSIONS & GRADING */}
@@ -735,7 +898,7 @@ export function AdminDashboardView({
                         <button
                           type="button"
                           onClick={() => {
-                            void exportEvaluationFormDocx(s, settings).catch(() =>
+                            void exportEvaluationFormDocx(s, effectiveSettings).catch(() =>
                               showErrorToast('Không thể tạo file Word. Vui lòng thử lại.')
                             );
                           }}
@@ -831,7 +994,7 @@ export function AdminDashboardView({
       )}
 
       {/* TAB 3: MULTI-UNIT & REPORT SETTINGS */}
-      {tab === 'settings' && (
+      {tab === 'settings' && isSuper && (
         <form
           onSubmit={handleSaveSettingsSubmit}
           className="bg-white border border-[#E5E0D8] rounded-lg p-6 sm:p-8 space-y-6 max-w-4xl"
@@ -1312,61 +1475,19 @@ export function AdminDashboardView({
         </form>
       )}
 
-      {/* TAB 4: CHANGE ADMIN PASSWORD */}
+      {/* TAB 4: ACCOUNTS & PASSWORD */}
       {tab === 'security' && (
-        <form
-          onSubmit={handleChangePassword}
-          className="bg-white border border-[#E5E0D8] rounded-lg p-6 sm:p-8 max-w-lg space-y-4"
-        >
-          <div className="flex items-center gap-2.5">
-            <KeyRound className="w-5 h-5 text-[#8F1519]" />
-            <h2 className="text-base font-bold text-[#1C1917]">Đổi mật khẩu quản trị viên</h2>
-          </div>
-          <p className="text-xs text-[#57534E] leading-relaxed">
-            Mật khẩu này dùng để mở khóa mục Chấm điểm, Thống kê, Cấu hình đơn vị và In biểu mẫu.
-            Khuyến nghị đổi ngay mật khẩu mặc định để bảo mật số liệu của đơn vị.
-          </p>
-
-          <div>
-            <label className="block text-xs font-medium text-[#1C1917] mb-1">Mật khẩu mới</label>
-            <input
-              type="password"
-              value={newPwd}
-              onChange={(e) => setNewPwd(e.target.value)}
-              placeholder="Ít nhất 6 ký tự"
-              className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[#1C1917] mb-1">
-              Xác nhận mật khẩu mới
-            </label>
-            <input
-              type="password"
-              value={confirmPwd}
-              onChange={(e) => setConfirmPwd(e.target.value)}
-              placeholder="Nhập lại mật khẩu mới"
-              className="w-full px-3 py-2 text-sm border border-[#D6D0C6] rounded-md"
-              required
-            />
-          </div>
-
-          {pwdError && (
-            <div className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 rounded">
-              {pwdError}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={savingPwd}
-            className="px-5 py-2.5 text-sm font-medium text-white bg-[#8F1519] hover:bg-[#6E0B0F] rounded-md cursor-pointer disabled:opacity-60"
-          >
-            {savingPwd ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
-          </button>
-        </form>
+        <AdminAccountsPanel
+          adminSession={adminSession}
+          accounts={adminAccounts}
+          schools={allSchools}
+          branches={branches}
+          onSaveAccount={onSaveAdminAccount}
+          onDeleteAccount={onDeleteAdminAccount}
+          onChangeMasterPassword={onChangeMasterPassword}
+          onNotify={showToast}
+          onError={showErrorToast}
+        />
       )}
 
       {/* GRADING MODAL */}
@@ -1374,7 +1495,7 @@ export function AdminDashboardView({
         <GradingModal
           submission={selectedSub}
           contest={contestMap.get(selectedSub.contestId || 'default_party_36') || contests[0]}
-          settings={settings}
+          settings={effectiveSettings}
           onClose={() => setSelectedSub(null)}
           onRequestReturn={() => {
             const target = selectedSub;
@@ -1413,8 +1534,10 @@ export function AdminDashboardView({
       {/* PAPER ENTRY MODAL */}
       {paperOpen && (
         <PaperEntryModal
-          defaultBranch={branchOptions[0] || settings.branchName}
-          branches={branchOptions}
+          school={activeSchool}
+          branches={allowedBranches}
+          defaultBranch={activeBranch || allowedBranches[0] || null}
+          lockedBranch={isBranchAdmin}
           onClose={() => setPaperOpen(false)}
           onCreate={async (input) => {
             await onCreatePaper(input);
@@ -2066,19 +2189,28 @@ function ReturnSubmissionModal({
 
 /* ==================== PAPER ENTRY MODAL ==================== */
 function PaperEntryModal({
-  defaultBranch,
+  school,
   branches,
+  defaultBranch,
+  lockedBranch,
   onClose,
   onCreate,
 }: {
-  defaultBranch: string;
-  branches: string[];
+  school: PartySchoolUnit;
+  branches: PartyBranchConfig[];
+  defaultBranch: PartyBranchConfig | null;
+  lockedBranch: boolean;
   onClose: () => void;
   onCreate: (input: OnlineSubmissionInput & { isExempt?: boolean }) => Promise<void>;
 }) {
   const [fullName, setFullName] = useState('');
   const [positionUnit, setPositionUnit] = useState('');
-  const [partyCell, setPartyCell] = useState(defaultBranch);
+  const [selectedBranchId, setSelectedBranchId] = useState(
+    defaultBranch?.id || branches[0]?.id || ''
+  );
+  const [customPartyCell, setCustomPartyCell] = useState(
+    defaultBranch?.name || branches[0]?.name || 'Chi bộ 1'
+  );
   const [studyProvincialConf, setStudyProvincialConf] = useState(true);
   const [studyLocalConf, setStudyLocalConf] = useState(false);
   const [studyMakeupOrOther, setStudyMakeupOrOther] = useState(false);
@@ -2089,6 +2221,8 @@ function PaperEntryModal({
   const [propMethod, setPropMethod] = useState('');
   const [saving, setSaving] = useState(false);
   const [paperError, setPaperError] = useState<string | null>(null);
+
+  const chosenBranchObj = branches.find((b) => b.id === selectedBranchId) || defaultBranch;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2102,7 +2236,10 @@ function PaperEntryModal({
       await onCreate({
         fullName,
         positionUnit,
-        partyCell: partyCell || defaultBranch,
+        partyCell: chosenBranchObj?.name || customPartyCell || 'Chi bộ 1',
+        schoolId: school.id,
+        schoolName: school.name,
+        branchId: chosenBranchObj?.id || '',
         email: '',
         studyProvincialConf,
         studyProvincialLocation: '',
@@ -2134,7 +2271,10 @@ function PaperEntryModal({
         className="bg-white rounded-lg border border-[#E5E0D8] w-full max-w-3xl max-h-[90vh] flex flex-col"
       >
         <div className="px-6 py-4 border-b border-[#E5E0D8] flex items-center justify-between">
-          <h3 className="text-base font-bold text-[#1C1917]">Nhập nhanh phiếu giấy của đảng viên</h3>
+          <div>
+            <h3 className="text-base font-bold text-[#1C1917]">Nhập nhanh phiếu giấy của đảng viên</h3>
+            <p className="text-[11px] text-[#57534E]">{school.name}</p>
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -2161,26 +2301,31 @@ function PaperEntryModal({
               onChange={(e) => setPositionUnit(e.target.value)}
               className="px-3 py-2 border border-[#D6D0C6] rounded-md"
             />
-            {branches.length > 1 ? (
-              <select
-                value={partyCell}
-                onChange={(e) => setPartyCell(e.target.value)}
-                className="px-3 py-2 border border-[#D6D0C6] rounded-md bg-white"
-              >
-                {branches.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-            ) : (
+            {lockedBranch || branches.length === 0 ? (
               <input
                 type="text"
                 placeholder="Chi bộ"
-                value={partyCell}
-                onChange={(e) => setPartyCell(e.target.value)}
-                className="px-3 py-2 border border-[#D6D0C6] rounded-md"
+                disabled={lockedBranch}
+                value={chosenBranchObj?.name || customPartyCell}
+                onChange={(e) => setCustomPartyCell(e.target.value)}
+                className="px-3 py-2 border border-[#D6D0C6] rounded-md disabled:bg-[#F5F2ED]"
               />
+            ) : (
+              <select
+                value={selectedBranchId}
+                onChange={(e) => {
+                  setSelectedBranchId(e.target.value);
+                  const found = branches.find((b) => b.id === e.target.value);
+                  if (found) setCustomPartyCell(found.name);
+                }}
+                className="px-3 py-2 border border-[#D6D0C6] rounded-md bg-white"
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
             )}
           </div>
 
